@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ROLES, Role } from '../lib/game';
 import { secondsLeft, serverTime, useNow } from '../lib/time';
 import { Countdown } from './ui';
+import { opsOf } from '../lib/campus';
 
 /** Boarding group label for a squad's bus/group number (host roster). */
 export const busCode = (n?: number | null) => (n ? `Group ${String.fromCharCode(64 + Math.min(26, n))}` : '—');
@@ -15,25 +16,26 @@ export function flightTimes(s: any) {
   return { t0, t1 };
 }
 
-function FlightCanvas({ progress }: { progress: () => number }) {
+function FlightCanvas({ progress, campus }: { progress: () => number; campus?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let stage: any = null; let raf = 0; let alive = true;
     import('../three/flight').then(({ FlightStage }) => {
       if (!alive || !ref.current) return;
-      try { stage = new FlightStage(ref.current); } catch { setFailed(true); return; }
+      try { stage = new FlightStage(ref.current, campus); } catch { setFailed(true); return; }
       const f = () => { raf = requestAnimationFrame(f); stage.progress = progress(); };
       f();
     });
     return () => { alive = false; cancelAnimationFrame(raf); stage?.dispose(); };
   }, []);
-  return failed ? <div className="flight-fallback" aria-hidden>✈</div> : <canvas ref={ref} className="flight-canvas" aria-label="The plane taking off from Chennai and flying to Hexaware Siruseri" />;
+  return failed ? <div className="flight-fallback" aria-hidden>✈</div> : <canvas ref={ref} className="flight-canvas" aria-label={`The plane taking off from Chennai and flying to ${opsOf(campus).place}`} />;
 }
 
-/** A small route map: MAA → OMR → Siruseri, with the plane on it. */
-function Route({ p }: { p: number }) {
-  const pts = [[30, 40], [120, 70], [210, 120], [262, 176]];
+/** A small route map: MAA → OMR → Siruseri (or MAA → west over Salem → Coimbatore), with the plane on it. */
+function Route({ p, campus }: { p: number; campus?: string }) {
+  const cbe = campus === 'coimbatore';
+  const pts = cbe ? [[262, 60], [190, 84], [110, 118], [40, 150]] : [[30, 40], [120, 70], [210, 120], [262, 176]];
   const seg = (k: number) => {
     const n = pts.length - 1; const t = Math.max(0, Math.min(1, k)) * n; const i = Math.min(n - 1, Math.floor(t)); const f = t - i;
     return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f];
@@ -42,12 +44,14 @@ function Route({ p }: { p: number }) {
   return (
     <svg className="route" viewBox="0 0 300 200" aria-hidden>
       <path d="M0 0 H300 V200 H0Z" fill="#14324a" />
-      <path d="M190 0 C 230 60, 250 120, 300 160 V0Z" fill="#1d5f8c" opacity="0.8" />
+      {cbe ? <path d="M0 200 L0 60 C 30 70, 22 110, 48 120 C 20 150, 60 170, 30 200Z" fill="#1f4d2a" opacity="0.9" /> : <path d="M190 0 C 230 60, 250 120, 300 160 V0Z" fill="#1d5f8c" opacity="0.8" />}
+      {cbe && <path d="M280 0 C 290 60, 300 90, 300 120 V0Z" fill="#1d5f8c" opacity="0.8" />}
       <polyline points={pts.map((q) => q.join(',')).join(' ')} fill="none" stroke="#8fb3d1" strokeWidth="2" strokeDasharray="5 5" />
-      <circle cx="30" cy="40" r="6" fill="#ffc23d" /><text x="40" y="34" fill="#fff" fontSize="12" fontWeight="700">MAA Chennai</text>
-      <circle cx="262" cy="176" r="7" fill="#2ee6ff" /><text x="178" y="194" fill="#fff" fontSize="12" fontWeight="700">Hexaware Siruseri</text>
-      <text x="128" y="100" fill="#8fb3d1" fontSize="10">OMR · IT corridor</text>
-      <text x={x} y={y + 5} fontSize="16" textAnchor="middle" transform={`rotate(35 ${x} ${y})`}>✈</text>
+      <circle cx={pts[0][0]} cy={pts[0][1]} r="6" fill="#ffc23d" /><text x={cbe ? 198 : 40} y={cbe ? 48 : 34} fill="#fff" fontSize="12" fontWeight="700">MAA Chennai</text>
+      <circle cx={pts[3][0]} cy={pts[3][1]} r="7" fill="#2ee6ff" /><text x={cbe ? 22 : 178} y={cbe ? 172 : 194} fill="#fff" fontSize="12" fontWeight="700">{cbe ? 'CJB Coimbatore · Tower D' : 'Hexaware Siruseri'}</text>
+      <text x={cbe ? 118 : 128} y={cbe ? 98 : 100} fill="#8fb3d1" fontSize="10">{cbe ? 'Salem · Erode' : 'OMR · IT corridor'}</text>
+      {cbe && <text x="8" y="80" fill="#9fd29a" fontSize="9">Western Ghats</text>}
+      <text x={x} y={y + 5} fontSize="16" textAnchor="middle" transform={`rotate(${cbe ? 200 : 35} ${x} ${y})`}>✈</text>
     </svg>
   );
 }
@@ -74,7 +78,7 @@ export function BoardingPass({ s }: { s: any }) {
       <div className="bp-route">
         <div><b>MAA</b><small>Chennai</small></div>
         <span className="bp-plane" aria-hidden>✈</span>
-        <div><b>HEX</b><small>Siruseri</small></div>
+        <div><b>{opsOf(s.campus).code}</b><small>{opsOf(s.campus).short}</small></div>
       </div>
       <div className="bp-grid">
         <div><small>Passenger</small><b>{s.me.name}</b></div>
@@ -129,14 +133,15 @@ export function Cabin({ s }: { s: any }) {
   const prog = () => Math.max(0, Math.min(1, (serverTime() - t0) / Math.max(1, t1 - t0)));
   const p = prog();
   const left = Math.max(0, Math.ceil((t1 - serverTime()) / 1000));
-  const phase = p < 0.13 ? 'Take-off roll' : p < 0.32 ? 'Climbing out of Chennai' : p < 0.8 ? 'Cruising along OMR' : 'Approaching Hexaware Siruseri';
+  const O = opsOf(s.campus);
+  const phase = p < 0.13 ? 'Take-off roll' : p < 0.32 ? 'Climbing out of Chennai' : p < 0.8 ? O.cruise : O.approach;
   const role = s.me.role as Role | null;
   return (
     <div className="cabin">
-      <FlightCanvas progress={prog} />
+      <FlightCanvas progress={prog} campus={s.campus} />
       <div className="cabin-hud">
         <div className="ch-top"><span className="mono">HX 26{s.arena.number || 1}</span><b>{phase}</b><span className="mono">ETA {left}s</span></div>
-        <Route p={p} />
+        <Route p={p} campus={s.campus} />
         {role ? (
           <div className="role-card" style={{ borderColor: ROLES[role].color }}>
             <small>Your role</small>
@@ -156,7 +161,7 @@ export function Approach({ s }: { s: any }) {
   const role = s.me.role as Role | null;
   return (
     <div className="cabin approach">
-      <FlightCanvas progress={() => 0.96} />
+      <FlightCanvas progress={() => 0.96} campus={s.campus} />
       <div className="cabin-hud">
         <div className="ch-top"><span className="mono">HX 26{s.arena.number || 1}</span><b>Over Hexaware · rear door opening</b><span className="mono">{left}s</span></div>
         {role && (
@@ -178,13 +183,14 @@ export function FlightScreen({ s }: { s: any }) {
   const { t0, t1 } = flightTimes(s);
   const prog = () => Math.max(0, Math.min(1, (serverTime() - t0) / Math.max(1, t1 - t0)));
   const p = prog();
-  const phase = s.arena.phase === 'roles' ? 'Over Hexaware — doors opening' : p < 0.13 ? 'Take-off' : p < 0.32 ? 'Climbing out of Chennai' : p < 0.8 ? 'Cruising along OMR' : 'Approaching Hexaware Siruseri';
+  const O = opsOf(s.campus);
+  const phase = s.arena.phase === 'roles' ? `Over ${O.short} — doors opening` : p < 0.13 ? 'Take-off' : p < 0.32 ? 'Climbing out of Chennai' : p < 0.8 ? O.cruise : O.approach;
   const seated = (s.squads || []).filter((q: any) => q.ready);
   return (
     <div className="flight-screen">
-      <FlightCanvas progress={s.arena.phase === 'roles' ? () => 0.96 : prog} />
+      <FlightCanvas progress={s.arena.phase === 'roles' ? () => 0.96 : prog} campus={s.campus} />
       <div className="fs-hud">
-        <div className="fs-title"><span className="mono">HX 26{s.arena.number || 1} · MAA → HEX</span><b>{phase}</b></div>
+        <div className="fs-title"><span className="mono">HX 26{s.arena.number || 1} · MAA → {O.code}</span><b>{phase}</b></div>
         <div className="fs-squads">{seated.map((q: any) => <span key={q.number}>#{q.number} {q.name}</span>)}</div>
       </div>
     </div>
@@ -199,7 +205,7 @@ export function GateScreen({ s }: { s: any }) {
     <div className="screen-full gate-screen">
       <div className="up muted" style={{ fontSize: 24 }}>Chennai International Airport · Gate {s.arena.number || 1} · {s.arena.name}</div>
       <div className="mega">{boarding ? 'Now boarding' : 'Check-in open'}</div>
-      <div className="up" style={{ fontSize: 22, color: 'var(--green)' }}>Flight HX 26{s.arena.number || 1} to Hexaware Siruseri · {ready} / {(s.squads || []).length} squads on board</div>
+      <div className="up" style={{ fontSize: 22, color: 'var(--green)' }}>Flight HX 26{s.arena.number || 1} to {opsOf(s.campus).place} · {ready} / {(s.squads || []).length} squads on board</div>
       <div className="squad-grid" style={{ width: '92vw', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', marginTop: 12 }}>
         {(s.squads || []).map((q: any) => (
           <div key={q.number} className="bus-card">

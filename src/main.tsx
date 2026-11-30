@@ -14,6 +14,7 @@ const Host = lazy(() => import('./pages/Host'));
 const Screen = lazy(() => import('./pages/Screen'));
 const Demo = lazy(() => import('./pages/Demo'));
 const Lab = import.meta.env.DEV ? lazy(() => import('./dev/Lab')) : null; // dev-only visual lab
+const Preview = lazy(() => import('./pages/Preview'));
 const WorldLab = import.meta.env.DEV ? lazy(() => import('./dev/WorldLab')) : null;
 
 applyPrefs();
@@ -32,6 +33,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           {Lab && <Route path="/lab" element={<Lab />} />}
           {WorldLab && <Route path="/lab/world" element={<WorldLab />} />}
           <Route path="/screen/:token" element={<Screen />} />
+          <Route path="/preview/:campus" element={<Suspense fallback={null}><Preview /></Suspense>} />
           <Route path="*" element={<Home />} />
         </Routes>
       </Suspense>

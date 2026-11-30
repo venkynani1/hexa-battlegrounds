@@ -353,6 +353,7 @@ export default function CampusMap({
           <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
         </defs>
         <g transform={transform}>
+          {(map as any).campus === 'coimbatore' && <image href="/maps/cbe/base.webp" x={0} y={0} width={S} height={S} opacity={0.55} preserveAspectRatio="none" />}
           {/* campus ground + roads */}
           <rect x={30} y={30} width={S - 60} height={S - 60} rx={40} fill="rgba(62,165,255,0.03)" stroke="rgba(110,170,255,0.25)" strokeWidth={3} strokeDasharray="14 10" />
           {showStart && <path d={`M ${S / 2} ${S * 0.93} L ${S / 2} ${S * 1.07}`} stroke="rgba(255,194,61,0.5)" strokeWidth={14} strokeLinecap="round" />}

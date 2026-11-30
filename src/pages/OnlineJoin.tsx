@@ -2,6 +2,7 @@
 // events ask name + e-mail + college. Then create a squad, join one with a code, or let matchmaking find
 // one. Rejoining with the same details restores the player on any device.
 import { FormEvent, useEffect, useState } from 'react';
+import { opsOf } from '../lib/campus';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { friendly, rpc, store } from '../lib/api';
 import { unlockAudio, sfx } from '../lib/sound';
@@ -71,7 +72,7 @@ export default function OnlineJoin() {
       <div className="airport-in">
         <header className="airport-top">
           <span className="ap-logo" aria-hidden>✈</span>
-          <div><b>Hexaware Air · {ONLINE ? 'Online check-in' : 'Check-in'}</b><small>{info?.name || 'Operation Siruseri'} · {ONLINE ? 'play from your laptop on the Teams call' : 'play on your phone'}</small></div>
+          <div><b>Hexaware Air · {ONLINE ? 'Online check-in' : 'Check-in'}</b><small>{info?.name || opsOf((info as any)?.campus).op} · {ONLINE ? 'play from your laptop on the Teams call' : 'play on your phone'}</small></div>
         </header>
         <form className="checkin" onSubmit={submit}>
           <div className="ci-title"><span>Web check-in</span><b>{mode === 'rejoin' ? 'Welcome back' : 'Who are you?'}</b></div>

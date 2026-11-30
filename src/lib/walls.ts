@@ -1,15 +1,16 @@
 // Walls for walking on foot (client-side, presentation): buildings are entered through the front
 // door; rooms through their door on the corridor. Same layout as the 3D interiors (world.ts).
 import type { Building, MapData } from './game';
+import { WORLD_S } from './layout';
 
-const S = 560; // campus width in world units (world.ts)
 type Room = { x0: number; x1: number; y0: number; y1: number; doorY: number; dx0: number; dx1: number };
 const cache = new Map<string, Room[]>();
 
 export function roomsOf(map: MapData, b: Building, level: number): Room[] {
-  const key = `${b.id}|${level}`;
+  const key = `${WORLD_S}|${b.id}|${level}`;
   const hit = cache.get(key);
   if (hit) return hit;
+  const S = WORLD_S;
   const w = (b.x1 - b.x0) * S; const d = (b.y1 - b.y0) * S;
   const cellW = Math.min(w / 3.2, 22) / S; const cellD = Math.min((d - 6) / 2 - 0.5, 16) / S;
   const cy = (b.y0 + b.y1) / 2; const half = 2.5 / S; const gap = 1.6 / S;
@@ -34,7 +35,7 @@ export function walkBlocked(map: MapData, a: [number, number], b: [number, numbe
       const ia = inside(B, a[0], a[1]); const ib = inside(B, b[0], b[1]);
       if (ia !== ib) {
         // only through the front door (middle of the south side)
-        const doorOk = Math.abs(a[0] - B.door[0]) < 0.0045 && Math.abs(b[0] - B.door[0]) < 0.0045 && Math.min(a[1], b[1]) < B.y1 + 0.002;
+        const doorOk = Math.abs(a[0] - B.door[0]) < 2.5 / WORLD_S && Math.abs(b[0] - B.door[0]) < 2.5 / WORLD_S && Math.min(a[1], b[1]) < B.y1 + 1.1 / WORLD_S;
         if (!doorOk) return true;
       }
       if (ia || ib) for (const r of roomsOf(map, B, 0)) if (inside(r, a[0], a[1]) !== inside(r, b[0], b[1]) && !(a[0] > r.dx0 && a[0] < r.dx1 && b[0] > r.dx0 && b[0] < r.dx1)) return true;

@@ -1,4 +1,5 @@
 import { ONLINE } from '../lib/edition';
+import { opsOf } from '../lib/campus';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HostHelpDesk } from '../components/HelpDesk';
@@ -31,6 +32,7 @@ function HostLogin({ onLogin }: { onLogin: (t: string) => void }) {
   const [audience, setAudience] = useState<'mavericks' | 'segue'>('mavericks');
   const [minutes, setMinutes] = useState<60 | 90 | 120>(60);
   const [oneMap, setOneMap] = useState(true);
+  const [campus, setCampus] = useState<'siruseri' | 'coimbatore'>('siruseri');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent) {
@@ -42,7 +44,7 @@ function HostLogin({ onLogin }: { onLogin: (t: string) => void }) {
         : await rpc('host_create_event', { p_code: code, p_name: name, p_secret: secret, p_arenas: 1 });
       store.set('hb_host_code', r.code);
       // every new event (in person and online) uses squad-code check-in; maps open by themselves
-      if (mode === 'create') await rpc('host_settings', { p_token: r.token, p_settings: { online: 1, segue: audience === 'segue' ? 1 : 0, game_minutes: minutes, auto_reveal: 0, ...(oneMap ? { arena_size: 35, online_max_maps: 1 } : { arena_size: 15, online_max_maps: 8 }) } });
+      if (mode === 'create') await rpc('host_settings', { p_token: r.token, p_settings: { online: 1, campus: campus === 'coimbatore' ? 1 : 0, segue: audience === 'segue' ? 1 : 0, game_minutes: minutes, auto_reveal: 0, ...(oneMap ? { arena_size: 35, online_max_maps: 1 } : { arena_size: 15, online_max_maps: 8 }) } });
       onLogin(r.token);
     } catch (ex) { setErr(friendly(ex)); } finally { setBusy(false); }
   }
@@ -50,7 +52,7 @@ function HostLogin({ onLogin }: { onLogin: (t: string) => void }) {
     <div className="app" style={{ maxWidth: 520 }}>
       <div className="content">
         <div className="center" style={{ padding: '20px 0' }}>
-          <div className="brand"><span className="l1">Host console</span><span className="l2">Battlegrounds</span><span className="l3">Operation Siruseri</span></div>
+          <div className="brand"><span className="l1">Host console</span><span className="l2">Battlegrounds</span><span className="l3">{mode === 'create' ? opsOf(campus).op : 'Siruseri · Coimbatore'}</span></div>
         </div>
         <div className="row">
           <button className={`btn grow ${mode === 'login' ? 'primary' : 'ghost'}`} onClick={() => setMode('login')}>Log in</button>
@@ -61,6 +63,18 @@ function HostLogin({ onLogin }: { onLogin: (t: string) => void }) {
             <input id="c" className="input mono" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="HEXA26" required /></div>
           {mode !== 'login' && <>
             <div className="field"><label htmlFor="n">Event name</label><input id="n" className="input" value={name} onChange={(e) => setName(e.target.value)} /></div>
+            <div className="field">
+              <span className="lbl" id="op">Map</span>
+              <div className="mode-pick op-pick" role="radiogroup" aria-labelledby="op">
+                <button type="button" role="radio" aria-checked={campus === 'siruseri'} className={campus === 'siruseri' ? 'on' : ''} onClick={() => { setCampus('siruseri'); if (name.includes('Operation')) setName('Hexaware Battlegrounds × Operation Siruseri'); }}>
+                  <span aria-hidden>🏙</span><b>Operation Siruseri</b><small>Chennai · the Hexaware Siruseri campus, walk-in buildings, Training Room 14 finale.</small>
+                </button>
+                <button type="button" role="radio" aria-checked={campus === 'coimbatore'} className={campus === 'coimbatore' ? 'on' : ''} onClick={() => { setCampus('coimbatore'); if (name.includes('Operation')) setName('Hexaware Battlegrounds × Operation Coimbatore'); }}>
+                  <span aria-hidden>⛰</span><b>Operation Coimbatore</b><small>56 km of real Coimbatore, 45 mission points, finale at India Land Tech Park Tower D, 5th floor.</small>
+                </button>
+              </div>
+              <a className="muted" style={{ fontSize: 13 }} href={`/preview/${campus}`} target="_blank" rel="noreferrer">Preview the {opsOf(campus).short} map ↗</a>
+            </div>
             <div className="field">
               <span className="lbl" id="aud">Who is playing?</span>
               <div className="mode-pick" role="radiogroup" aria-labelledby="aud">
@@ -120,7 +134,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [section, setSection] = useState<Section>('control');
   const [arena, setArena] = useState<string>('all');
   const [mapKey, setMapKey] = useState(0);
-  const map = useMapData(mapKey);
+  const map = useMapData(mapKey, d?.campus || null);
   // a captain asked the host something: say so wherever the host is
   const helpSeen = useRef(0);
   useEffect(() => {
@@ -163,6 +177,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       <aside className="host-nav">
         <div className="col" style={{ gap: 2, padding: '4px 8px 12px' }}>
           <span className="up" style={{ fontSize: 20 }}>{d.event.code}</span>
+          <span className={`chip ${d.campus === 'coimbatore' ? 'gold' : ''}`} style={{ alignSelf: 'flex-start', fontSize: 11 }}>{opsOf(d.campus).op}</span>
           <span className="muted" style={{ fontSize: 12 }}>{d.event.name}</span>
         </div>
         {nav.map(([id, label]) => <button key={id} className={section === id ? 'on' : ''} onClick={() => setSection(id)}>{label}{id === 'log' && d.reports > 0 ? ` (${d.reports})` : ''}{id === 'help' && d.help_unread > 0 ? <em className="nav-badge">{d.help_unread}</em> : null}</button>)}

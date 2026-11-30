@@ -57,14 +57,21 @@ export type MapData = {
   items: { id: string; name: string; kind: string; description: string; price: number; params: any }[];
 };
 
-let mapCache: MapData | null = null;
-export function useMapData(refreshKey = 0) {
-  const [map, setMap] = useState<MapData | null>(mapCache);
+const mapCache = new Map<string, MapData>();
+/** The map of the event's campus (Siruseri or Coimbatore). Until the campus is known, Siruseri is assumed. */
+export function useMapData(refreshKey = 0, campus?: string | null) {
+  const key = campus || 'default';
+  const [map, setMap] = useState<MapData | null>(mapCache.get(key) || (campus ? null : mapCache.get('siruseri') || null));
   useEffect(() => {
     let alive = true;
-    rpc<MapData>('map_data').then((m) => { mapCache = m; if (alive) setMap(m); }).catch(() => {});
+    const hit = mapCache.get(key);
+    if (hit && !refreshKey) setMap(hit);
+    rpc<MapData>('map_data', campus ? { p_campus: campus } : {}).then((m) => {
+      mapCache.set(key, m); if ((m as any).campus) mapCache.set((m as any).campus, m);
+      if (alive) setMap(m);
+    }).catch(() => {});
     return () => { alive = false; };
-  }, [refreshKey]);
+  }, [refreshKey, key]);
   return map;
 }
 
