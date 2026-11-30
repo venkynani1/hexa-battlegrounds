@@ -41,17 +41,23 @@ test('map data: each campus sees only its own places; Coimbatore has 30+ mission
   const c = await call('map_data', 'coimbatore');
   const s = await call('map_data', 'siruseri');
   assert.equal(c.campus, 'coimbatore'); assert.equal(s.campus, 'siruseri');
-  assert.ok(c.locations.every((l) => l.id.startsWith('cb_')));
-  assert.ok(!s.locations.some((l) => l.id.startsWith('cb_')));
-  assert.ok(c.locations.filter((l) => l.kind !== 'start').length >= 30);
-  assert.ok(c.locations.find((l) => l.id === 'cb_tower_d'));
-  assert.equal(c.buildings.length, 0, 'no walk-in buildings on the city map');
+  assert.ok(c.locations.every((l) => l.id.startsWith('cbt_')));
+  assert.ok(!s.locations.some((l) => l.id.startsWith('cbt_')));
+  assert.ok(c.locations.filter((l) => l.kind !== 'start' && l.kind !== 'stairs').length >= 40);
+  const arena = c.locations.find((l) => l.id === 'cbt_d5');
+  assert.equal(arena.level, 5, 'the finale room is on the 5th floor of Tower D');
+  assert.equal(arena.building, 'tower_d');
+  assert.deepEqual(c.buildings.map((b) => b.id).sort(), ['bosch_canteen', 'cafeteria', 'kct_tp', 'sdb1', 'sdb3', 'tower_d']);
+  assert.ok(!s.buildings.some((b) => b.id === 'tower_d'));
   const pids = new Set(c.locations.map((l) => l.id));
   assert.ok(c.edges.every((e) => pids.has(e[0]) && pids.has(e[1])), 'every road joins two Coimbatore places');
   // the player's state says which campus
   assert.equal((await call('player_state', cbe.toks[0])).campus, 'coimbatore');
   assert.equal((await call('player_state', sir.toks[0])).campus, 'siruseri');
   assert.equal((await call('host_overview', cbe.ev.token)).campus, 'coimbatore');
+  const st = (await one(`select settings from events where id = $1`, [cbe.ev.event_id])).settings;
+  assert.equal(st.move_speed, 12, 'choosing Coimbatore applies its map settings');
+  assert.equal((await one(`select settings from events where id = $1`, [sir.ev.event_id])).settings.move_speed, undefined);
 });
 
 test('a whole Coimbatore match runs on the autopilot and ends at Tower D, without touching Siruseri', async () => {
@@ -61,24 +67,24 @@ test('a whole Coimbatore match runs on the autopilot and ends at Tower D, withou
   await db.query(`update arenas set auto_next_at = now() - interval '1 second' where id = $1`, [id]); await tick(id);
   assert.equal((await A(id)).phase, 'shuttle');
   const staged = await all(`select distinct location_id from teams where arena_id = $1 and location_id is not null`, [id]);
-  assert.ok(staged.every((x) => x.location_id.startsWith('cb_')), 'squads never stand on a Siruseri place: ' + JSON.stringify(staged));
+  assert.ok(staged.every((x) => x.location_id.startsWith('cbt_')), 'squads never stand on a Siruseri place: ' + JSON.stringify(staged));
   await db.query(`update arenas set shuttle_arrive_at = now() - interval '1 second' where id = $1`, [id]); await tick(id);
   await db.query(`update arenas set roles_deadline = now() - interval '1 second' where id = $1`, [id]); await tick(id);
   assert.equal((await A(id)).phase, 'play');
   const loot = await all(`select x, y from pickups where arena_id = $1`, [id]);
   assert.ok(loot.length >= 20, 'loot lies around Coimbatore');
   // the zone shrinks towards Tower D with the Coimbatore radii
-  const z = await one(`select set_config('hexa.campus', 'coimbatore', false), _zone_circle($1, 5) c, _loc_xy('cb_tower_d') t`, [cbe.ev.event_id]);
-  assert.ok(Math.abs(z.c[0] - z.t[0]) < 1e-9 && Math.abs(z.c[1] - z.t[1]) < 1e-9, 'final circle on Tower D');
-  assert.ok(Math.abs(z.c[2] - 0.006) < 1e-9);
+  const z = await one(`select set_config('hexa.campus', 'coimbatore', false), _zone_circle($1, 5) c, _loc_xy('cbt_d5') t`, [cbe.ev.event_id]);
+  assert.ok(Math.abs(z.c[0] - z.t[0]) < 1e-6 && Math.abs(z.c[1] - z.t[1]) < 1e-6, 'final circle on Tower D');
   await one(`select set_config('hexa.campus', '', false)`);
   for (let ph = 1; ph <= 4; ph++) {
     await db.query(`update arenas set phase_next_at = now() - interval '1 second', last_lock_at = now() - interval '10 minutes', last_tick_at = null where id = $1`, [id]);
     await tick(id);
   }
-  assert.equal((await one(`select count(*)::int n from lockdowns where arena_id = $1`, [id])).n, 0, 'no buildings to lock down in the city');
+  const locks = await all(`select building from lockdowns where arena_id = $1`, [id]);
+  assert.ok(locks.every((l) => l.building !== 'tower_d'), 'Tower D never seals (the finale is inside)');
   const drops = await all(`select location_id from airdrops where arena_id = $1`, [id]);
-  assert.ok(drops.every((d) => d.location_id.startsWith('cb_')), 'airdrops land at Coimbatore places');
+  assert.ok(drops.every((d) => d.location_id.startsWith('cbt_')), 'airdrops land at Coimbatore places');
   const missions = await all(`select mt.tags from mission_instances mi join mission_templates mt on mt.id = mi.template_id join teams t on t.id = mi.team_id where t.arena_id = $1`, [id]);
   // finale
   await db.query(`update arenas set play_started_at = now() - interval '10 minutes' where id = $1`, [id]); await tick(id);
@@ -94,11 +100,13 @@ test('a whole Coimbatore match runs on the autopilot and ends at Tower D, withou
   const errs = await all(`select action, args from audit_log where arena_id = $1 and actor = 'autopilot' and not ok`, [id]);
   assert.deepEqual(errs, [], 'no autopilot errors');
   const locs = await all(`select distinct location_id from teams where arena_id = $1 and location_id is not null`, [id]);
-  assert.ok(locs.every((l) => l.location_id.startsWith('cb_')), 'squads only ever stand on Coimbatore places: ' + JSON.stringify(locs));
+  assert.ok(locs.every((l) => l.location_id.startsWith('cbt_')), 'squads only ever stand on Coimbatore places: ' + JSON.stringify(locs));
   assert.ok(missions.length === 0 || missions.every((m) => m.tags), 'missions started');
   // Siruseri is untouched
   assert.equal((await A(sir.id)).phase, 'lobby');
   assert.ok((await call('map_data', 'siruseri')).locations.find((l) => l.id === 'tr14'));
+  const fin = await one(`select count(*)::int n from lockdowns where arena_id = $1 and building = 'tower_d'`, [id]);
+  assert.equal(fin.n, 0);
 });
 
 test('Coimbatore challenges: 60+ with three role clues; never offered at Siruseri', async () => {

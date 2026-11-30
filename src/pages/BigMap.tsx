@@ -5,8 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDist } from '../lib/campus';
 import type { MapData } from '../lib/game';
 import { floorLabel, TIER_COLOR, lootColor } from '../lib/game';
-import { ROADS, LOTS, FEATURES } from '../../content/campus.mjs';
-import { CityLayers, OSM_CREDIT } from '../components/CityLayers';
+import { ROADS, LOTS, FEATURES, PLACES, setLayout } from '../lib/layout';
+import { OSM_CREDIT } from '../components/CityLayers';
 import { Countdown } from '../components/ui';
 import { msUntil } from '../lib/time';
 import { SHORT } from '../components/CampusMap';
@@ -46,7 +46,8 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
   const byId = useMemo(() => new Map(map.locations.map((l) => [l.id, l])), [map]);
   const blocks = map.buildings || [];
   const city = (map as any).campus === 'coimbatore';
-  const KMAX = city ? 40 : 6;
+  setLayout((map as any).campus);
+  const KMAX = city ? 20 : 6;
 
   function toMap(cx: number, cy: number): XY {
     const r = svg.current!.getBoundingClientRect();
@@ -134,8 +135,8 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
         </defs>
         <g transform={`translate(${view.x} ${view.y}) scale(${k})`}>
           <rect x={-2000} y={-2000} width={V + 4000} height={V + 4000} fill="#5f9446" />
-          {city ? <CityLayers k={k} /> : <>
-          <rect x={10} y={10} width={V - 20} height={V - 20} rx={30} fill="url(#bm-grass)" stroke="#d8d2c4" strokeWidth={8} />
+          {city ? <image href="/maps/cbe/base.webp" x={0} y={0} width={V} height={V} preserveAspectRatio="none" />
+            : <rect x={10} y={10} width={V - 20} height={V - 20} rx={30} fill="url(#bm-grass)" stroke="#d8d2c4" strokeWidth={8} />}
           {/* parking yards, plaza, grounds */}
           {LOTS.map((l: any) => <rect key={l.id} x={l.x0 * V} y={l.y0 * V} width={(l.x1 - l.x0) * V} height={(l.y1 - l.y0) * V} fill="#646a72" stroke="#e8e4da" strokeWidth={2} />)}
           {(FEATURES as any[]).map((f, i) => f.kind === 'plaza' ? <circle key={i} cx={f.x * V} cy={f.y * V} r={f.r * V} fill="#d6cdbb" />
@@ -152,7 +153,9 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
             <polyline points={r.pts.map((p: number[]) => `${p[0] * V},${p[1] * V}`).join(' ')} fill="none" stroke="#d9d3c4" strokeWidth={r.w * V + 6} strokeLinejoin="round" />
             <polyline points={r.pts.map((p: number[]) => `${p[0] * V},${p[1] * V}`).join(' ')} fill="none" stroke="#6b7079" strokeWidth={r.w * V} strokeLinejoin="round" />
           </g>)}
-          </>}
+          {/* locality names (Coimbatore) */}
+          {PLACES.map((p) => <text key={p.name} x={p.x * V} y={p.y * V} fontSize={(p.kind === 'area' ? 15 : 11) / Math.sqrt(k)} fontWeight={800} textAnchor="middle"
+            fill={p.kind === 'area' ? '#fff8e0' : '#e8f3ff'} stroke="rgba(15,20,30,0.75)" strokeWidth={3 / Math.sqrt(k)} paintOrder="stroke" style={{ letterSpacing: 1, textTransform: 'uppercase' }}>{p.name}</text>)}
           {/* buildings: sealed ones are dark, buildings under alarm flash red */}
           {blocks.map((b) => {
             const L = lockOf(b.id); const sealed = L.some((l) => l.l === null && l.sealed); const alarm = L.some((l) => !l.sealed);

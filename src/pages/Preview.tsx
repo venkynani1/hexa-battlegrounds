@@ -5,7 +5,6 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useMapData } from '../lib/game';
 import { opsOf } from '../lib/campus';
-import { ZONE_RADII, NODE_INFO, REGIONS } from '../../content/coimbatore.mjs';
 import { OSM_CREDIT } from '../components/CityLayers';
 import type { WorldScene, WorldState } from '../three/world';
 
@@ -21,14 +20,15 @@ export default function Preview() {
   const [view, setView] = useState<'3d' | '2d'>('3d');
   const [stage, setStage] = useState(0);
   const [at, setAt] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(campus === 'coimbatore' ? 6 : 1.6);
+  const [zoom, setZoom] = useState(campus === 'coimbatore' ? 2.2 : 1.6);
   const scene = useRef<WorldScene | null>(null);
-  const finalId = campus === 'coimbatore' ? 'cb_tower_d' : 'tr14';
+  const finalId = campus === 'coimbatore' ? 'cbt_d5' : 'tr14';
   const fin = map?.locations.find((l) => l.id === finalId);
-  const radii = campus === 'coimbatore' ? ZONE_RADII : SIR_RADII;
+  const radii = SIR_RADII; // the same circle sizes on both maps (normalised)
   // the stage circles as the game draws them (centred on the final destination for the preview)
   const circle = fin ? [fin.x, fin.y, radii[stage]] : null;
-  const place = map?.locations.find((l) => l.id === (at || finalId)) || fin;
+  // Coimbatore's finale is up on Tower D's 5th floor: open the drone over the fountain plaza in front of it
+  const place = map?.locations.find((l) => l.id === (at || (campus === 'coimbatore' ? 'cbt_plaza' : finalId))) || fin;
   const state: WorldState = useMemo(() => ({
     squads: [],
     focus: place ? { x: place.x, y: place.y } : null,
@@ -38,7 +38,8 @@ export default function Preview() {
   useEffect(() => { scene.current?.setZoom(zoom); }, [zoom]);
   if (!map) return <div className="world-loading">Loading {O.op}…</div>;
   const groups = campus === 'coimbatore'
-    ? Object.entries(REGIONS as Record<string, string>).map(([k, name]) => ({ name, items: (NODE_INFO as any[]).filter((n) => n.region === k).map((n) => ({ id: n.id, name: n.name })) }))
+    ? [...(map.buildings || []).map((b) => ({ name: b.name, items: map.locations.filter((l) => l.building === b.id && l.kind !== 'stairs').map((l) => ({ id: l.id, name: l.name })) })),
+       { name: 'Around the campus', items: map.locations.filter((l) => !l.building && l.kind !== 'start').map((l) => ({ id: l.id, name: l.name })) }]
     : [{ name: 'Places', items: map.locations.filter((l) => l.kind !== 'start' && !(l.level || 0)).map((l) => ({ id: l.id, name: l.name })) }];
   return (
     <div className="preview">

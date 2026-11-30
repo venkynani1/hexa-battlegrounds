@@ -8,8 +8,7 @@ import { feedText, floorLabel, floorName, locName, MapData, MATCH_PHASES, ROLES,
 import { POLL_EXTRAPOLATE, predict, rivalMap, Shot, useRivals, useShots, useSquadLink } from '../lib/motion';
 import { inBuilding, walkBlocked } from '../lib/walls';
 import { zoneNow } from '../lib/zone';
-import { ROADS, LOTS } from '../../content/campus.mjs';
-import { CityLayers } from '../components/CityLayers';
+import { ROADS, LOTS, setLayout } from '../lib/layout';
 import { msUntil, serverTime, useNow } from '../lib/time';
 import { buzz, sfx } from '../lib/sound';
 import { Countdown, HpBar, Sheet, toast } from '../components/ui';
@@ -210,7 +209,8 @@ function MiniMap({ map, me, yaw, squads, zone, red, drops, marker, onClick, over
 }) {
   const cur = zone?.cur; const nxt = zone?.next;
   // the minimap is a local view: about a third of the campus around the squad
-  const span = (map as any).campus === 'coimbatore' ? 0.12 : 0.36;
+  setLayout((map as any).campus);
+  const span = (map as any).campus === 'coimbatore' ? 0.14 : 0.36;
   const cx = me ? Math.max(span / 2, Math.min(1 - span / 2, me[0])) : 0.5; const cy = me ? Math.max(span / 2, Math.min(1 - span / 2, me[1])) : 0.5;
   const vb = `${cx - span / 2} ${cy - span / 2} ${span} ${span}`;
   const k = span / 1.04; // stroke / marker scale vs the full map
@@ -221,9 +221,10 @@ function MiniMap({ map, me, yaw, squads, zone, red, drops, marker, onClick, over
           <mask id="mm-safe"><rect x="-1" y="-1" width="3" height="3" fill="white" />{cur && <circle cx={cur[0]} cy={cur[1]} r={cur[2]} fill="black" />}</mask>
         </defs>
         <rect x="-1" y="-1" width="3" height="3" fill="#4f7f3c" />
-        {(map as any).campus === 'coimbatore' ? <CityLayers scale={0.001} k={1 / Math.max(0.02, span)} labels={false} detail={false} /> : <>
+        {(map as any).campus === 'coimbatore' && <image href="/maps/cbe/base.webp" x={0} y={0} width={1} height={1} preserveAspectRatio="none" />}
+        <>
         {ROADS.map((r: any, i: number) => <polyline key={i} points={r.pts.map((p: number[]) => p.join(',')).join(' ')} fill="none" stroke="#9aa0a6" strokeWidth={r.w} strokeLinejoin="round" />)}
-        {LOTS.map((l: any) => <rect key={l.id} x={l.x0} y={l.y0} width={l.x1 - l.x0} height={l.y1 - l.y0} fill="#5d636b" />)}</>}
+        {LOTS.map((l: any) => <rect key={l.id} x={l.x0} y={l.y0} width={l.x1 - l.x0} height={l.y1 - l.y0} fill="#5d636b" />)}</>
         {(map.buildings || []).map((b) => {
           const st = lock.filter((l) => l.b === b.id);
           const sealed = st.some((l) => l.l === null && l.sealed); const alarm = st.some((l) => !l.sealed);

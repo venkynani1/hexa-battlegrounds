@@ -11,7 +11,8 @@ import { zoneNow } from '../lib/zone';
 import type { MapData, Building } from '../lib/game';
 import { squadHex } from '../lib/game';
 import { serverTime } from '../lib/time';
-import { BUILDINGS as LAYOUT_BUILDINGS, building as layoutBuilding, ROADS, LOTS, FEATURES, FLOOR_H } from '../../content/campus.mjs';
+import { BUILDINGS as LAYOUT_BUILDINGS, building as layoutBuilding, ROADS, LOTS, FEATURES, FLOOR_H, PLACES, OCC, WORLD_S, FINAL_ID, setLayout } from '../lib/layout';
+import { buildScenery } from './scenery';
 import { Baker, sharedMat } from './bake';
 import { Ambience } from '../lib/ambience';
 import { animateVehicle, makeVehicle, setVehicleDetail, Vehicle } from './vehicle';
@@ -24,7 +25,7 @@ import { CityLayer, CITY_S } from './city';
 import { LANDMARKS as CBE_LANDMARKS } from '../../content/coimbatore.mjs';
 import { AdaptiveResolution, currentQuality, FpsOverlay, FrameMonitor, PRESETS, Preset, Quality, showFps } from './quality';
 
-export let S = 560; // world units across the map (Siruseri 1.6 km; the Coimbatore city map is drawn at 2800)
+export let S = 560; // world units across the map (Siruseri 1.6 km; the Coimbatore campus edition 6 km at 2100 — same metres per unit)
 const DROP_FROM = 140; const DROP_FALL_S = 9; const DROP_CUT_MS = 13000; // campus width in world units (a buggy is ~4.5 long)
 export { FLOOR_H };
 // ground height under a campus point (0 on Siruseri; the terrain on the Coimbatore city map)
@@ -499,6 +500,7 @@ export class WorldScene {
   /** Operation Coimbatore: the streamed city instead of the Siruseri campus */
   private city: CityLayer | null = null;
   private finalId = 'tr14';
+  private scenery: { dispose(): void; update?(cam: THREE.Vector3): void } | null = null;
   private ambAt = 0;
 
   constructor(private canvas: HTMLCanvasElement, map: MapData, opts: { onPick?: (id: string) => void; mode?: CameraMode; onEvent?: (kind: string, p?: THREE.Vector3) => void } = {}) {
@@ -523,7 +525,7 @@ export class WorldScene {
     this.scene.background = new THREE.Color(haze);
     this.scene.fog = new THREE.Fog(haze, 380, this.preset.fogFar);
 
-    S = (map as any).campus === 'coimbatore' ? CITY_S : 560;
+    setLayout((map as any).campus); S = WORLD_S;
     this.buildSky((map as any).campus === 'coimbatore');
     // soft reflections so car paint, glass and steel pick up light like the real things
     // outdoor reflections: glass and car paint mirror this campus sky (blue above, warm sun, green-grey ground)
@@ -539,8 +541,8 @@ export class WorldScene {
     this.scene.add(this.sun, this.sun.target);
 
     for (const l of map.locations) this.locs.set(l.id, l);
-    const isCity = (map as any).campus === 'coimbatore';
-    if (isCity) this.finalId = 'cb_tower_d';
+    const isCity = false; // the 56 km city layer (city.ts) is retired: Coimbatore is a campus map now
+    this.finalId = FINAL_ID();
     const ft = (FEATURES as any[]).find((f) => f.kind === 'fountain');
     this.amb = new Ambience({ fountain: ft ? (() => { const c = W(ft.x, ft.y); return { x: c.x, y: 2, z: c.z }; })() : null, lowEnd: this.quality === 'low' });
     if (isCity) this.buildCityWorld(map); else this.buildWorld(map);
@@ -674,7 +676,7 @@ export class WorldScene {
     };
     // perimeter with openings at the gates
     const edges: [number, number, number, number][] = [[0.005, 0.005, 0.995, 0.005], [0.995, 0.005, 0.995, 0.995], [0.995, 0.995, 0.005, 0.995], [0.005, 0.995, 0.005, 0.005]];
-    for (const [x0, y0, x1, y1] of edges) {
+    if (S === 560) for (const [x0, y0, x1, y1] of edges) {
       const cuts = gaps.map((g) => (y0 === y1 ? (Math.abs(g.y - y0) < 0.06 ? g.x : null) : (Math.abs(g.x - x0) < 0.06 ? g.y : null))).filter((v) => v !== null) as number[];
       const lo = y0 === y1 ? Math.min(x0, x1) : Math.min(y0, y1); const hi = y0 === y1 ? Math.max(x0, x1) : Math.max(y0, y1);
       let s = lo;
@@ -682,7 +684,7 @@ export class WorldScene {
       if (hi > s) wallSeg(y0 === y1 ? s : x0, y0 === y1 ? y0 : s, y0 === y1 ? hi : x0, y0 === y1 ? y0 : hi);
     }
     // outside road (SIPCOT side)
-    batch.add(P.plane, M.road, [0, 0.05, 0.53 * S], 0, [S * 1.6, 1, 16]);
+    if (S === 560) batch.add(P.plane, M.road, [0, 0.05, 0.53 * S], 0, [S * 1.6, 1, 16]);
 
     // ── streets ──
     const roadSegs: number[][] = [];
@@ -701,7 +703,7 @@ export class WorldScene {
         batch.add(P.box, M.curb, [mid.x, 0.1, mid.z], ang, [w + 0.6, 0.16, len + w]);
         batch.add(P.plane, M.road, [mid.x, 0.26, mid.z], ang, [w, 1, len + w]);
         for (let d = 3; d < len - 3; d += 6) dashes.push({ p: a.clone().lerp(b, d / len), a: ang });
-        if (len > 46) {
+        if (len > 46 && (S === 560 || w > 10)) {
           const across = new THREE.Vector3(Math.cos(ang), 0, -Math.sin(ang));
           for (const d of [w / 2 + 9, len - w / 2 - 9]) {
             const c = a.clone().lerp(b, d / len);
@@ -709,11 +711,11 @@ export class WorldScene {
           }
         }
         const side = new THREE.Vector3(Math.cos(ang), 0, -Math.sin(ang)).multiplyScalar(w / 2 + 2.6);
-        for (let d = 8; d < len - 4; d += 34) { const p = a.clone().lerp(b, d / len); lampPts.push({ p: p.clone().add(side), a: ang + Math.PI / 2 }); lampPts.push({ p: p.clone().sub(side), a: ang - Math.PI / 2 }); }
+        if (S === 560 || w > 10) for (let d = 8; d < len - 4; d += S === 560 ? 34 : 84) { const p = a.clone().lerp(b, d / len); lampPts.push({ p: p.clone().add(side), a: ang + Math.PI / 2 }); lampPts.push({ p: p.clone().sub(side), a: ang - Math.PI / 2 }); }
         // solid edge lines either side of the carriageway
         const edgeOff = new THREE.Vector3(Math.cos(ang), 0, -Math.sin(ang)).multiplyScalar(w / 2 - 0.45);
         edges2.push({ p: mid.clone().add(edgeOff), a: ang, len: Math.max(0, len - w) }, { p: mid.clone().sub(edgeOff), a: ang, len: Math.max(0, len - w) });
-        for (let d = 25; d < len - 12; d += 68) { const pp = a.clone().lerp(b, d / len); benches.push({ p: pp.clone().add(side.clone().multiplyScalar(1.25)), a: ang }); }
+        for (let d = 25; d < len - 12; d += S === 560 ? 68 : 240) { const pp = a.clone().lerp(b, d / len); benches.push({ p: pp.clone().add(side.clone().multiplyScalar(1.25)), a: ang }); }
         roadSegs.push([ax, ay, bx, by, r.w]);
       }
     }
@@ -875,6 +877,17 @@ export class WorldScene {
           batch.add(P.box, M.solar, [x, 1.4, z], 0, [5, 0.12, 3.2]);
           batch.add(P.cyl6, M.metal, [x, 0.7, z + 1], 0, [0.15, 1.4, 0.15]);
         }
+      } else if ((f.kind === 'water' || f.kind === 'park') && f.pts) {
+        // real lakes and parks (OpenStreetMap outlines): a flat shape; lakes get a stone bund and reeds
+        const sh = new THREE.Shape(f.pts.map(([x, y]: number[]) => { const p = W(x, y); return new THREE.Vector2(p.x, -p.z); }));
+        const g = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2);
+        const water = f.kind === 'water';
+        const m = new THREE.Mesh(g, water ? M.water : new THREE.MeshStandardMaterial({ color: 0x4f9a45, roughness: 1 }));
+        m.position.y = water ? 0.16 : 0.08; m.receiveShadow = true; this.scene.add(m);
+        if (water) {
+          const rim = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), M.concrete); rim.scale.set(1, 1, 1); rim.position.y = 0.07; this.scene.add(rim);
+          for (let i = 0; i < f.pts.length - 1; i += 2) { const p = W(f.pts[i][0], f.pts[i][1]); batch.add(P.disc, M.hedge, [p.x, 0.2, p.z], 0, [2.2, 1, 2.2]); }
+        }
       } else if (f.kind === 'pond') {
         const c = W(f.x, f.y);
         batch.add(P.disc, M.concrete, [c.x, 0.06, c.z], 0, [f.rx * S + 1.5, 1, f.ry * S + 1.5]);
@@ -910,23 +923,29 @@ export class WorldScene {
     // ── trees: rows along streets + groves; coconut palms near the plaza and pond ──
     const segD = (x: number, y: number, q: number[]) => { const dx = q[2] - q[0]; const dy = q[3] - q[1]; const l2 = dx * dx + dy * dy || 1; const u = Math.max(0, Math.min(1, ((x - q[0]) * dx + (y - q[1]) * dy) / l2)); return Math.hypot(x - q[0] - dx * u, y - q[1] - dy * u); };
     const inRect = (x: number, y: number, r: { x0: number; y0: number; x1: number; y1: number }, pad: number) => x > r.x0 - pad && x < r.x1 + pad && y > r.y0 - pad && y < r.y1 + pad;
-    const blocked = (x: number, y: number) => blds.some((b) => inRect(x, y, b, 0.012)) || LOTS.some((l: any) => inRect(x, y, l, 0.006))
-      || roadSegs.some((q) => segD(x, y, q) < q[4] / 2 + 0.01) || map.locations.some((l) => (l.level || 0) === 0 && Math.hypot(l.x - x, l.y - y) < 0.022)
+    const kS = 560 / S; // normalised paddings below were tuned for Siruseri's 560-unit map
+    const occ = OCC ? Uint8Array.from(atob(OCC), (ch) => ch.charCodeAt(0)) : null;
+    const occHit = (x: number, y: number) => !!occ && occ[Math.min(255, Math.max(0, Math.floor(y * 256))) * 256 + Math.min(255, Math.max(0, Math.floor(x * 256)))] === 1;
+    const inPoly = (x: number, y: number, pts: number[][]) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i]; const [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+    const waters = (FEATURES as any[]).filter((f) => f.kind === 'water' && f.pts);
+    const blocked = (x: number, y: number) => occHit(x, y) || waters.some((f) => inPoly(x, y, f.pts)) || blds.some((b) => inRect(x, y, b, 0.012 * kS)) || LOTS.some((l: any) => inRect(x, y, l, 0.006 * kS))
+      || roadSegs.some((q) => segD(x, y, q) < q[4] / 2 + 0.01 * kS) || map.locations.some((l) => (l.level || 0) === 0 && Math.hypot(l.x - x, l.y - y) < 0.022 * kS)
       || (FEATURES as any[]).some((f) => (f.r ? Math.hypot(f.x - x, f.y - y) < f.r + 0.012 : f.rx ? Math.hypot((f.x - x) / (f.rx + 0.01), (f.y - y) / (f.ry + 0.01)) < 1 : f.x0 !== undefined ? inRect(x, y, f, 0.01) : f.w ? Math.abs(f.x - x) < f.w / 2 + 0.01 && Math.abs(f.y - y) < f.d / 2 + 0.01 : false));
     const spots: { x: number; y: number; palm: boolean }[] = [];
     // street rows
     for (const q of roadSegs) {
       const len = Math.hypot(q[2] - q[0], q[3] - q[1]); const nx = -(q[3] - q[1]) / len; const ny = (q[2] - q[0]) / len;
-      for (let d = 0.02; d < len; d += 0.026) for (const s of [-1, 1]) {
-        const x = q[0] + (q[2] - q[0]) * (d / len) + nx * s * (q[4] / 2 + 0.016); const y = q[1] + (q[3] - q[1]) * (d / len) + ny * s * (q[4] / 2 + 0.016);
-        if (x > 0.02 && x < 0.98 && y > 0.02 && y < 0.98 && !blds.some((b) => inRect(x, y, b, 0.006)) && !LOTS.some((l: any) => inRect(x, y, l, 0.003))) spots.push({ x, y, palm: false });
+      for (let d = 0.02 * kS; d < len; d += S === 560 ? 0.026 : 0.016) for (const s of [-1, 1]) {
+        const x = q[0] + (q[2] - q[0]) * (d / len) + nx * s * (q[4] / 2 + 0.016 * kS); const y = q[1] + (q[3] - q[1]) * (d / len) + ny * s * (q[4] / 2 + 0.016 * kS);
+        if (x > 0.02 * kS && x < 1 - 0.02 * kS && y > 0.02 * kS && y < 1 - 0.02 * kS && !blds.some((b) => inRect(x, y, b, 0.006 * kS)) && !LOTS.some((l: any) => inRect(x, y, l, 0.003 * kS)) && !waters.some((f) => inPoly(x, y, f.pts))) spots.push({ x, y, palm: false });
       }
     }
-    const N = Math.round(700 * this.preset.decor);
-    for (let i = 0; i < 6000 && spots.length < N; i++) {
+    const N = Math.round((S === 560 ? 700 : 2600) * this.preset.decor);
+    if (spots.length > N * 0.7) { const keep = Math.round(N * 0.7); for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; } spots.length = keep; }
+    for (let i = 0; i < (S === 560 ? 6000 : 40000) && spots.length < N; i++) {
       const x = 0.02 + rnd() * 0.96; const y = 0.02 + rnd() * 0.96;
       if (blocked(x, y)) continue;
-      const nearWater = Math.hypot(x - 0.47, y - 0.44) < 0.12 || Math.hypot(x - 0.06, y - 0.9) < 0.1;
+      const nearWater = S === 560 ? Math.hypot(x - 0.47, y - 0.44) < 0.12 || Math.hypot(x - 0.06, y - 0.9) < 0.1 : waters.some((f) => Math.hypot(x - f.x, y - f.y) < (f.r || 0.03) + 0.015);
       spots.push({ x, y, palm: nearWater || rnd() < 0.2 });
     }
     const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.34, 2.4, 6), new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 1 }), spots.length);
@@ -967,7 +986,7 @@ export class WorldScene {
 
     // landscaping: clipped shrubs under the trees and along the lots, with a few flowering beds — one draw call
     {
-      const NS = Math.round(900 * this.preset.decor);
+      const NS = Math.round((S === 560 ? 900 : 1400) * this.preset.decor);
       const shrubs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), Math.max(1, NS));
       let ns = 0;
       const put = (x: number, y: number, sc: number, flower: boolean) => {
@@ -977,19 +996,20 @@ export class WorldScene {
         shrubs.setColorAt(ns, flower ? col.setHSL([0.95, 0.12, 0.83, 0.02][Math.floor(rnd() * 4)], 0.7, 0.55) : col.setHSL(0.24 + rnd() * 0.1, 0.5, 0.2 + rnd() * 0.12));
         ns++;
       };
-      for (const t of spots) if (!t.palm && rnd() < 0.55) for (let k = 0; k < 2; k++) { const ox = (rnd() - 0.5) * 0.012; const oy = (rnd() - 0.5) * 0.012; if (!blocked(t.x + ox, t.y + oy)) put(t.x + ox, t.y + oy, 0.6 + rnd() * 0.6, false); }
-      for (const lot of LOTS as any[]) for (let x = lot.x0 + 0.004; x < lot.x1; x += 0.006) for (const y of [lot.y0 - 0.006, lot.y1 + 0.006]) if (!blocked(x, y)) put(x, y, 0.7, false);
+      for (const t of spots) if (!t.palm && rnd() < 0.55) for (let k = 0; k < 2; k++) { const ox = (rnd() - 0.5) * 0.012 * kS; const oy = (rnd() - 0.5) * 0.012 * kS; if (!blocked(t.x + ox, t.y + oy)) put(t.x + ox, t.y + oy, 0.6 + rnd() * 0.6, false); }
+      for (const lot of LOTS as any[]) for (let x = lot.x0 + 0.004 * kS; x < lot.x1; x += 0.006 * kS) for (const y of [lot.y0 - 0.006 * kS, lot.y1 + 0.006 * kS]) if (!blocked(x, y)) put(x, y, 0.7, false);
       for (let i = 0; i < 3000 && ns < NS; i++) {
         const x = 0.03 + rnd() * 0.94; const y = 0.03 + rnd() * 0.94; if (blocked(x, y)) continue;
         // flower bed: a tight cluster of colour
         const flower = rnd() < 0.18; const n = flower ? 7 : 1;
-        for (let k = 0; k < n; k++) put(x + (rnd() - 0.5) * 0.008, y + (rnd() - 0.5) * 0.008, flower ? 0.45 + rnd() * 0.2 : 0.6 + rnd() * 0.7, flower);
+        for (let k = 0; k < n; k++) put(x + (rnd() - 0.5) * 0.008 * kS, y + (rnd() - 0.5) * 0.008 * kS, flower ? 0.45 + rnd() * 0.2 : 0.6 + rnd() * 0.7, flower);
       }
       shrubs.count = ns; shrubs.receiveShadow = true; shrubs.castShadow = false;
       this.scene.add(shrubs);
     }
 
     batch.flush(this.scene);
+    if (S !== 560) this.scenery = buildScenery(this.scene, { S, quality: this.quality, places: PLACES, W: (x, y) => W(x, y), avoidRects: [...blds, ...(LOTS as any[])], avoidPts: map.locations.filter((l) => (l.level || 0) === 0) });
 
     this.buildPlaces(map);
     // Training Room 14 beacon (hidden when you are inside Hexavarsity)
@@ -1339,7 +1359,7 @@ export class WorldScene {
     for (const p of this.pads) p.scale.setScalar(r * S); // the pick area; the box itself keeps its size
   }
   setMode(m: CameraMode) { this.mode = m; }
-  setZoom(z: number) { this.zoom = Math.max(0.45, Math.min(this.city ? 9 : 2.4, z)); }
+  setZoom(z: number) { this.zoom = Math.max(0.45, Math.min(this.city ? 9 : S > 560 ? 5 : 2.4, z)); }
 
   private makeSquad(d: WorldSquad): SquadObj {
     const hex = squadHex(d.number);
@@ -1599,7 +1619,7 @@ export class WorldScene {
     this.quality = q; this.preset = PRESETS[q]; this.lowEnd = q === 'low';
     this.adaptive.scale = 1; this.monitor.reset();
     this.renderer.setPixelRatio(this.baseDpr());
-    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.far = this.preset.fogFar * (this.city ? 4 : 1);
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.far = this.preset.fogFar * (this.city ? 4 : S > 560 ? 1.8 : 1);
     this.renderer.shadowMap.enabled = this.preset.shadows;
     this.sun.castShadow = this.preset.shadows;
     if (this.preset.shadows) {
@@ -2200,7 +2220,9 @@ export class WorldScene {
   }
 
   dispose() {
-    if (this.city) { this.city.dispose(); this.city = null; GROUND = () => 0; S = 560; }
+    if (this.city) { this.city.dispose(); this.city = null; GROUND = () => 0; }
+    if (this.scenery) { this.scenery.dispose(); this.scenery = null; }
+    S = 560; setLayout('siruseri');
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();

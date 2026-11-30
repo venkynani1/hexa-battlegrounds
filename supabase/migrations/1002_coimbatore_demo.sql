@@ -8,7 +8,7 @@ begin
   src := replace(src, 'update events set demo = true where id = v_ev;',
     'update events set demo = true where id = v_ev;
   if p_campus = ''coimbatore'' then
-    update events set settings = settings || ''{"campus": 1}''::jsonb, name = ''Demo match · Operation Coimbatore'' where id = v_ev;
+    update events set settings = settings || ''{"campus": 1}''::jsonb || coalesce((select cs.settings from campus_settings cs where cs.campus = ''coimbatore''), ''{}''::jsonb), name = ''Demo match · Operation Coimbatore'' where id = v_ev;
     perform _use_campus(v_ev);
   end if;');
   drop function demo_create(integer, integer, text);

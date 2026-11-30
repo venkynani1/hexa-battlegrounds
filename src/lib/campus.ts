@@ -5,8 +5,8 @@ export const OPS: Record<CampusId, { op: string; place: string; short: string; c
   coimbatore: { op: 'Operation Coimbatore', place: 'India Land Tech Park · Tower D', short: 'Coimbatore', code: 'CJB', city: 'Coimbatore', cruise: 'Cruising west over Salem and Erode', approach: 'Approaching Coimbatore · Saravanampatti', final: 'Tower D · 5th floor', champions: 'Champions of Operation Coimbatore!' },
 };
 export const opsOf = (c?: string | null) => OPS[(c === 'coimbatore' ? 'coimbatore' : 'siruseri') as CampusId];
-/** a distance in normalised map units as people read it: "350 m" on Siruseri, "4.2 km" across Coimbatore */
+/** a distance in normalised map units as people read it: "350 m" on Siruseri, "4.2 km" across Coimbatore (6 km map) */
 export function fmtDist(d: number, campus?: string | null) {
-  const m = d * (campus === 'coimbatore' ? 56000 : 1600);
+  const m = d * (campus === 'coimbatore' ? 6000 : 1600);
   return m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${Math.round(m)} m`;
 }

@@ -19,8 +19,8 @@ export default function WorldLab() {
       const now = Date.now();
       const at = (id: string, dx = 0, dy = 0) => { const l = map.locations.find((x) => x.id === id); return l ? [l.x + dx, l.y + dy] : [0.5, 0.5]; };
       const city = campus === 'coimbatore';
-      const others: WorldSquad[] = (city ? [at('cb_iltp', 0.004, 0.003), at('cb_sdb2', -0.003), at('cb_keeranatham'), at('cb_saravanampatti'), at('cb_prozone')] : [[0.47, 0.6], [0.3, 0.62], [0.62, 0.56], [0.25, 0.56], [0.55, 0.8]]).map(([x, y], i) => ({ key: `r${i}`, number: i + 2, x, y, at: now, vx: i % 2 ? 0.004 : -0.003, vy: 0.002 }));
-      const home = city ? at(hp.get('at') || 'cb_iltp', 0.006, 0.004) : [0.194, 0.79];
+      const others: WorldSquad[] = (city ? [at('cbt_plaza', 0.004, 0.003), at('cbt_gate', -0.003), at('cbt_start'), at('cbt_d_lobby', 0, 0.01), at('cbt_kct')] : [[0.47, 0.6], [0.3, 0.62], [0.62, 0.56], [0.25, 0.56], [0.55, 0.8]]).map(([x, y], i) => ({ key: `r${i}`, number: i + 2, x, y, at: now, vx: i % 2 ? 0.004 : -0.003, vy: 0.002 }));
+      const home = city ? at(hp.get('at') || 'cbt_plaza', 0.006, 0.004) : [0.194, 0.79];
       const me = (o: Partial<WorldSquad>): WorldSquad => ({ key: 'me', number: 1, me: true, x: home[0], y: home[1], at: now, ...o });
       const st: Record<string, { s: WorldState; mode?: 'follow' | 'orbit'; yaw?: number; zoom?: number }> = {
         street: { s: { squads: [me({ foot: true, buggy: [0.21, 0.8] }), ...others] }, yaw: 0.35 },
