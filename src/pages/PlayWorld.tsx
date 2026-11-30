@@ -16,6 +16,7 @@ import CampusMap, { SHORT } from '../components/CampusMap';
 import BigMap from './BigMap';
 import { fmtDist } from '../lib/campus';
 import type { WorldScene, WorldState } from '../three/world';
+import { addCapture, memKey } from '../lib/memories';
 
 const World3D = lazy(() => import('../three/World3D'));
 
@@ -356,6 +357,22 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const [busy, setBusy] = useState(false);
   const [climbing, setClimbing] = useState<string | null>(null);
   const link = useSquadLink(s.team.id, isCaptain);
+  // memories: snap the 3D view at the big moments of this squad's match (kept on this phone only)
+  const snap = useRef((label: string) => {
+    const sc = sceneRef.current; if (!sc) return;
+    setTimeout(() => sc.capture().then((d) => { if (d) addCapture(memKey(sRef.current), { at: Date.now(), label, data: d }); }), 700);
+  });
+  const sRef = useRef(s); sRef.current = s;
+  const lastPts = useRef<number | null>(null);
+  useEffect(() => { if (inPlane) snap.current('On the drop plane'); }, [inPlane]);
+  useEffect(() => { if (chute) snap.current('Parachute open'); }, [chute]);
+  useEffect(() => {
+    const p = s.team.points ?? 0;
+    if (lastPts.current !== null && p >= lastPts.current + 40) snap.current(`+${p - lastPts.current} points · ${p} total`);
+    lastPts.current = p;
+  }, [s.team.points]);
+  useEffect(() => { if (s.arena.phase === 'finale') snap.current('Into the finale'); }, [s.arena.phase]);
+  useEffect(() => { const t = setInterval(() => { if (document.visibilityState === 'visible') snap.current('On the battleground'); }, 5 * 60_000); return () => clearInterval(t); }, []);
   // the captain polls positions fast; teammates get them inside their regular state refresh (one call, not two)
   const feedRivals = s.me.role !== 'captain' && Array.isArray(s.rivals);
   const rivals = useRivals(token, s.arena.phase === 'play' && !feedRivals, s.me.role === 'captain');
@@ -603,7 +620,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       if (r.out_of_ammo) toast(`Out of ${AMMO_NAME[r.weapon?.ammo] || 'ammo'} — switched to ${r.weapon?.name || 'the pistol'}`, 'warn');
       if (r.reload_until) { setReloadAt(performance.now() + Math.max(300, msUntil(r.reload_until))); sfx.tap(); }
       if (r.hit) setHitFx({ t: performance.now(), crit: r.crit, dmg: r.dmg, ko: r.knocked });
-      if (r.knocked) { sfx.success(); buzz([80, 40, 120]); setElim({ t: performance.now(), n: tg.number, pts: r.elimination?.points ?? 100 }); toast(`ELIMINATED Squad ${tg.number}! +${r.elimination?.points ?? 100} points · their death box is on the ground`, 'good'); refresh(); }
+      if (r.knocked) { snap.current(`Eliminated Squad ${tg.number}`); sfx.success(); buzz([80, 40, 120]); setElim({ t: performance.now(), n: tg.number, pts: r.elimination?.points ?? 100 }); toast(`ELIMINATED Squad ${tg.number}! +${r.elimination?.points ?? 100} points · their death box is on the ground`, 'good'); refresh(); }
     } catch (e: any) {
       const code = e?.code || '';
       if (!['TOO_FAST', 'RELOADING'].includes(code)) { firing.current = false; toast(friendly(e), 'bad'); }

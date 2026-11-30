@@ -32,7 +32,7 @@ test('hour presets stretch the whole match', async () => {
   assert.equal((await call('_auto_preset', 'quick')).finale_minute, 9, 'old lengths unchanged');
 });
 
-test('one Start with 90 minutes: settings follow, reveal belongs to the host', async () => {
+test('one Start with 90 minutes: settings follow; results reveal by themselves unless the host chose to reveal', async () => {
   const host = (await call('host_create_event', 'HRS1', 'Hours', 'hourspass123', 1)).token;
   await call('host_settings', host, { online: 1, arena_size: 3 });
   for (let i = 0; i < 8; i++) await join('HRS1', 'queue');
@@ -40,7 +40,13 @@ test('one Start with 90 minutes: settings follow, reveal belongs to the host', a
   assert.equal(s.auto, true);
   const st = (await one(`select settings from events where code = 'HRS1'`)).settings;
   assert.equal(st.finale_minute, 66); assert.equal(st.phase_schedule, '3,17,32,47');
-  assert.equal(st.online_auto_length, '90'); assert.equal(st.auto_reveal, 0); assert.equal(st.game_minutes, 90);
+  assert.equal(st.online_auto_length, '90'); assert.equal(st.auto_reveal, 1); assert.equal(st.game_minutes, 90);
+  // a host who wants to press Reveal themselves keeps that choice through Start
+  const h2 = (await call('host_create_event', 'HRS9', 'Hours 9', 'hourspass123', 1)).token;
+  await call('host_settings', h2, { online: 1, arena_size: 3, auto_reveal: 0 });
+  for (let i = 0; i < 4; i++) await join('HRS9', 'queue');
+  await call('host_online_auto', h2, '60', true);
+  assert.equal((await one(`select settings from events where code = 'HRS9'`)).settings.auto_reveal, 0);
 });
 
 test('autopilot stops at Results locked until the host reveals', async () => {

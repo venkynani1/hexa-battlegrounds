@@ -35,7 +35,8 @@ export default function Home() {
           <span className="lb3">Operation Siruseri</span>
         </div>
         <nav className="lobby-links" aria-label="Organiser tools">
-          <Link to="/demo" className="lobby-chip" onClick={() => unlockAudio()}>▶ Watch a demo match</Link>
+          <Link to="/tour" className="lobby-chip" onClick={() => unlockAudio()}>▶ 5-minute demo</Link>
+          <Link to="/demo" className="lobby-chip ghost" onClick={() => unlockAudio()}>Demo room</Link>
           <Link to="/host" className="lobby-chip ghost">Host console</Link>
         </nav>
       </header>

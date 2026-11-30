@@ -16,6 +16,7 @@ const World3D = lazy(() => import('../three/World3D'));
 import { FlightScreen, GateScreen } from '../components/Flight';
 import { PhaseBanner } from '../components/Phase';
 import { Countdown, FeedList, HostOverlays, Loading, QR, ThreatMeter } from '../components/ui';
+import { SquadPicture } from '../components/Photoshoot';
 
 export default function Screen() {
   const { token } = useParams();
@@ -116,6 +117,8 @@ function Head({ s, right }: { s: any; right?: React.ReactNode }) {
   );
 }
 
+const photoOf = (s: any, n: number) => (s.photos || []).find((p: any) => p.number === n);
+
 function LobbyScreen({ s }: { s: any }) {
   const url = `${window.location.origin}/join?e=${s.event.code}`;
   const ready = s.squads.filter((x: any) => x.ready).length;
@@ -140,6 +143,7 @@ function LobbyScreen({ s }: { s: any }) {
         <div className="squad-grid" style={{ overflow: 'auto' }}>
           {s.squads.map((q: any) => (
             <div key={q.number} className={`squad-tile ${q.ready ? 'ready' : ''}`}>
+              <SquadPicture team={{ id: photoOf(s, q.number)?.id, number: q.number, name: q.name }} v={photoOf(s, q.number)?.v || 0} className="tile-pic" />
               <div className="row between"><b className="up" style={{ fontSize: 22 }}>#{q.number}</b><span className={`chip ${q.ready ? 'good' : ''}`}>{q.players}/4</span></div>
               <div className="muted" style={{ fontSize: 13 }}>{q.name}</div>
             </div>
@@ -362,6 +366,7 @@ function ResultsScreen({ s }: { s: any }) {
       {step >= 1 && step <= 3 && <div className="huge-timer">{4 - step}</div>}
       {step >= 4 && first && (
         <div className="win-reveal">
+          {step >= 5 && <SquadPicture team={{ id: photoOf(s, first.number)?.id, number: first.number, name: first.name }} v={photoOf(s, first.number)?.v || 0} className="win-photo" />}
           <div className="win-trophy big" aria-hidden>🏆</div>
           {step >= 5 && <b className="mega gold" style={{ fontSize: 'clamp(44px,7vw,120px)' }}>Squad {first.number}</b>}
           {step >= 6 && <span style={{ fontSize: 'clamp(20px,2.4vw,36px)' }}>{first.name}{grand ? ` · Map ${first.arena}` : ''}</span>}
@@ -370,7 +375,28 @@ function ResultsScreen({ s }: { s: any }) {
       {step >= 6 && (tie
         ? <div className="mega" style={{ color: 'var(--orange)', fontSize: 'clamp(30px,5vw,80px)' }}>Tie at the top — tiebreaker challenge!</div>
         : <div className="mega gold glitch" style={{ fontSize: 'clamp(36px,6.5vw,120px)' }}>{opsOf(s.campus).champions}</div>)}
+      {step >= 6 && (s.members?.[String(first?.number)] || []).length > 0 && <div className="win-members">{s.members[String(first.number)].map((m: string) => <span key={m}>{m}</span>)}</div>}
       {step >= 6 && <div className="tagline" style={{ fontSize: 'clamp(18px,2vw,30px)', marginTop: 12 }}>Welcome to Hexaware!!! You can expect many more like this!!</div>}
+      {step >= 6 && !grand && <SquadWall s={s} />}
+    </div>
+  );
+}
+
+/** after the champion: every squad that played, with its photo (or emblem) and its players — no ranking */
+function SquadWall({ s }: { s: any }) {
+  const squads = (s.squads || []).filter((q: any) => q.ready !== false).sort((a: any, b: any) => a.number - b.number);
+  if (!squads.length) return null;
+  return (
+    <div className="squad-wall" aria-label="Every squad that played">
+      <div className="up" style={{ fontSize: 18, color: 'var(--cyan)', letterSpacing: '0.2em' }}>Every squad of {s.arena.name}</div>
+      <div className="sw-track">
+        {[...squads, ...squads].map((q: any, i: number) => (
+          <figure key={i} className="sw-card">
+            <SquadPicture team={{ id: photoOf(s, q.number)?.id, number: q.number, name: q.name }} v={photoOf(s, q.number)?.v || 0} />
+            <figcaption><b>Squad {q.number} · {q.name}</b><span>{(s.members?.[String(q.number)] || []).join(' · ')}</span></figcaption>
+          </figure>
+        ))}
+      </div>
     </div>
   );
 }
