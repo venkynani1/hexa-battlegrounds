@@ -1,6 +1,7 @@
 import { ONLINE } from '../lib/edition';
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { HostHelpDesk } from '../components/HelpDesk';
 import { friendly, GameError, rpc, store } from '../lib/api';
 import { useLive } from '../lib/live';
 import { msUntil, useNow } from '../lib/time';
@@ -9,7 +10,7 @@ import CampusMap from '../components/CampusMap';
 import { PacingPanel, PhaseControls, RosterPanel } from './HostP0';
 import { Countdown, FeedList, Modal, QR, toast } from '../components/ui';
 
-type Section = 'control' | 'squads' | 'map' | 'missions' | 'production' | 'finale' | 'links' | 'settings' | 'log';
+type Section = 'control' | 'squads' | 'map' | 'missions' | 'production' | 'finale' | 'links' | 'help' | 'settings' | 'log';
 const PHASES = ['lobby', 'boarding', 'shuttle', 'roles', 'play', 'finale', 'results', 'ended'];
 
 export default function Host() {
@@ -120,6 +121,13 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [arena, setArena] = useState<string>('all');
   const [mapKey, setMapKey] = useState(0);
   const map = useMapData(mapKey);
+  // a captain asked the host something: say so wherever the host is
+  const helpSeen = useRef(0);
+  useEffect(() => {
+    const n = Number(d?.help_unread || 0);
+    if (n > helpSeen.current && section !== 'help') toast(`🎧 New question from a captain (${n} waiting) — open Help desk`, 'warn');
+    helpSeen.current = n;
+  }, [d?.help_unread]);
 
   useEffect(() => {
     if (d?.arenas) {
@@ -148,7 +156,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const selArena = arenas.find((a: any) => a.id === arena) || null;
   const teams = d.teams.filter((t: any) => arena === 'all' || t.arena_id === arena);
   const nav: [Section, string][] = [['control', 'Game control'], ['squads', 'Squads'], ['map', 'Map & zone'], ['missions', 'Missions'],
-    ['production', 'Suspense'], ['finale', 'Finale & results'], ['links', squadCodes(d) ? 'Players & attendance' : 'Links & PINs'], ['settings', 'Settings'], ['log', 'Logs']];
+    ['production', 'Suspense'], ['finale', 'Finale & results'], ['links', squadCodes(d) ? 'Players & attendance' : 'Links & PINs'], ['help', 'Help desk'], ['settings', 'Settings'], ['log', 'Logs']];
 
   return (
     <div className="host">
@@ -157,7 +165,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
           <span className="up" style={{ fontSize: 20 }}>{d.event.code}</span>
           <span className="muted" style={{ fontSize: 12 }}>{d.event.name}</span>
         </div>
-        {nav.map(([id, label]) => <button key={id} className={section === id ? 'on' : ''} onClick={() => setSection(id)}>{label}{id === 'log' && d.reports > 0 ? ` (${d.reports})` : ''}</button>)}
+        {nav.map(([id, label]) => <button key={id} className={section === id ? 'on' : ''} onClick={() => setSection(id)}>{label}{id === 'log' && d.reports > 0 ? ` (${d.reports})` : ''}{id === 'help' && d.help_unread > 0 ? <em className="nav-badge">{d.help_unread}</em> : null}</button>)}
         <button onClick={onLogout} style={{ marginTop: 'auto' }}>Log out</button>
       </aside>
       <main className="host-main">
@@ -172,6 +180,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
             <span className="chip">{d.metrics.squads_ready} squads ready</span>
             <span className="chip">{d.metrics.submissions_5m} answers/5m ({d.metrics.wrong_5m} wrong)</span>
             {d.metrics.host_errors > 0 && <span className="chip bad">{d.metrics.host_errors} refused cmds</span>}
+            {d.help_unread > 0 && <button className="chip bad help-chip" onClick={() => setSection('help')}>🎧 {d.help_unread} question{d.help_unread > 1 ? 's' : ''}</button>}
           </div>
         </div>
         {section === 'control' && <Control d={d} arenas={arenas} arena={arena} cmd={cmd} map={map} token={token}
@@ -182,6 +191,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
         {section === 'production' && <Production arena={arena === 'all' ? null : arena} cmd={cmd} />}
         {section === 'finale' && <Finale d={d} arenas={arenas} arena={arena} cmd={cmd} />}
         {section === 'links' && (squadCodes(d) ? <OnlinePanel d={d} token={token} /> : <Links d={d} token={token} refresh={live.refresh} cmd={cmd} />)}
+        {section === 'help' && <HostHelpDesk token={token} />}
         {section === 'settings' && <Settings d={d} token={token} refresh={live.refresh} />}
         {section === 'log' && <Logs d={d} token={token} arenas={arenas} cmd={cmd} map={map} />}
       </main>

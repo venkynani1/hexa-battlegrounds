@@ -1225,3 +1225,23 @@ html.reduced-motion .elim-banner { animation: none; }
 .bigqr-code { font-size: clamp(16px, 2.6vh, 30px); color: #cfe0ff; }
 .bigqr-code b { color: #ffd23f; letter-spacing: 0.12em; }
 .bigqr small { color: #8fa3c2; }
+
+/* help desk — phone */
+.help-fab { position: fixed; z-index: 40; display: flex; align-items: center; gap: 5px; right: max(14px, env(safe-area-inset-right, 0px)); bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  padding: 9px 13px; border-radius: 999px; border: 2px solid rgba(255, 210, 63, 0.9); background: rgba(30, 24, 8, 0.9); color: #fff; font-weight: 800; font-size: 13px; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,0.45); }
+.help-fab em { font-style: normal; background: var(--red, #ff4d5e); border-radius: 999px; padding: 0 6px; font-size: 12px; }
+.help-fab.new { animation: fabPulse 1.2s ease-in-out infinite; }
+.help-panel { border-color: rgba(255, 210, 63, 0.75); z-index: 42; }
+.cm.host span { background: transparent; }
+.cm.host { background: rgba(255, 210, 63, 0.14); border: 1px solid rgba(255, 210, 63, 0.4); }
+/* help desk — host console */
+.helpdesk { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 12px; align-items: start; }
+.helpdesk-list { gap: 6px; max-height: 72vh; overflow-y: auto; }
+.helpdesk-chat { min-height: 60vh; }
+.helpdesk-chat .comms-msgs { max-height: 52vh; }
+.hd-thread { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 9px 11px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.03); color: inherit; cursor: pointer; }
+.hd-thread.on { border-color: var(--blue, #3b82f6); background: rgba(59,130,246,0.12); }
+.hd-thread.new b { color: #ffd23f; }
+.hd-thread em, .nav-badge { font-style: normal; margin-left: 6px; background: var(--red, #ff4d5e); color: #fff; border-radius: 999px; padding: 0 7px; font-size: 12px; }
+.help-chip { cursor: pointer; }
+@media (max-width: 900px) { .helpdesk { grid-template-columns: 1fr; } }

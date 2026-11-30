@@ -1,0 +1,1 @@
+/* HEXA BATTLEGROUNDS setup — PART 95 OF 95. Run parts in order. Safe to re-run. */ grant execute on function help_send(text, text), help_thread(text, bigint), host_help_inbox(text), host_help_reply(text, uuid, text), host_help_read(text, uuid), host_overview(text) to anon;

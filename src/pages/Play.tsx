@@ -1,4 +1,5 @@
 import { OnlineSquad, SquadComms } from '../components/Online';
+import { PlayerHelp } from '../components/HelpDesk';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { demoTab, friendly, GameError, newKey, rpc, store } from '../lib/api';
@@ -165,6 +166,7 @@ export default function Play() {
         </main>
       )}
       {(s.online || inGame) && <SquadComms s={s} token={token} inGame={inGame} />}
+      {s.help && <PlayerHelp s={s} token={token} inGame={inGame} />}
       <SettingsSheet open={settings} onClose={() => setSettings(false)} />
     </div>
   );
@@ -786,6 +788,7 @@ function CommsTab({ s, token, refresh }: { s: any; token: string; refresh: () =>
       <div className="panel">
         <div className="panel-title">Captain channel</div>
         <div className="row wrap" style={{ gap: 6 }}>
+          <button className="btn xs gold" onClick={() => window.dispatchEvent(new Event('hb:help'))}>🎧 Host</button>
           <button className={`btn xs ${to === 0 ? 'primary' : 'ghost'}`} onClick={() => setTo(0)}>📢 All captains</button>
           {others.map((x: any) => (
             <button key={x.number} className={`btn xs ${to === x.number ? 'primary' : 'ghost'}`} onClick={() => setTo(x.number)}>
