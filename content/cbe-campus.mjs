@@ -85,6 +85,17 @@ const OUTDOOR = [
   ['cbt_karattumedu', 'Karattumedu Temple', [1.86, -0.04], 'hub', 1, 'Supplies', ['public'], true, ['shield']],
   ['cbt_agasthya', 'Agasthya Public School', [2.1, -0.6], 'hub', 1, 'Learning loot', ['learning'], true, ['scanner']],
   ['cbt_fourseasons', 'Sathy Road · Four Seasons', [2.38, -0.24], 'gate', 2, 'Access codes', ['gate', 'access', 'food'], true, ['medkit', 'smg']],
+  // more ground to fight over (real OpenStreetMap names around the campus)
+  ['cbt_keeranatham_rd', 'Keeranatham Road Junction', [1.27, -1.47], 'hub', 2, 'Supplies', ['public', 'market'], true, ['smg', 'medkit']],
+  ['cbt_55ft', '55 Feet Road', [1.79, -2.18], 'gate', 3, 'Rare intel', ['gate', 'transmission'], true, ['sniper', 'shield']],
+  ['cbt_athipalayam', 'Athipalayam Road Checkpoint', [-1.3, -2.0], 'gate', 2, 'Access codes', ['gate', 'access'], true, ['pistol', 'scanner']],
+  ['cbt_idikaray_rd', 'Idikaray Road Bend', [-1.98, 0.0], 'hub', 2, 'Weapons', ['public'], true, ['smg', 'shield']],
+  ['cbt_bpcl', 'Bharat Petroleum Pump', [-1.12, 1.13], 'amenity', 2, 'Supplies', ['public', 'market'], true, ['medkit', 'shield']],
+  ['cbt_kvb', 'Karur Vysya Bank', [-0.78, 1.69], 'hub', 3, 'Coins', ['market', 'vault'], true, ['jammer', 'smg']],
+  ['cbt_ganesh', 'Ganesh Temple', [-0.38, 1.42], 'hub', 1, 'Healing', ['healing', 'public'], true, ['medkit']],
+  ['cbt_marutham', 'Marutham Nagar', [0.28, 2.08], 'hub', 1, 'Supplies', ['public'], true, ['pistol', 'medkit']],
+  ['cbt_harini', 'Harini Shravan Hospital', [0.77, 2.56], 'amenity', 1, 'Healing', ['helpdesk', 'healing'], true, ['medkit', 'medkit']],
+  ['cbt_aryaas', 'Hotel Aryaas', [0.96, 2.82], 'hub', 1, 'Coins', ['food', 'social'], true, ['shield']],
 ];
 
 const BLDG = (id) => building(id);

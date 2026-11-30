@@ -73,6 +73,14 @@ test('a whole Coimbatore match runs on the autopilot and ends at Tower D, withou
   assert.equal((await A(id)).phase, 'play');
   const loot = await all(`select x, y from pickups where arena_id = $1`, [id]);
   assert.ok(loot.length >= 20, 'loot lies around Coimbatore');
+  const places = await all(`select l.id, l.x, l.y, coalesce(l.level, 0) lv from locations_all l where l.campus = 'coimbatore' and l.enabled and l.kind not in ('start', 'stairs')`);
+  const all4 = await all(`select x, y, level from pickups where arena_id = $1`, [id]);
+  for (const pl of places) {
+    const near = all4.filter((q) => q.level === pl.lv && Math.abs(q.x - pl.x) < 0.005 && Math.abs(q.y - pl.y) < 0.005).length;
+    assert.ok(near >= 4, `crates at ${pl.id}: ${near}`);
+  }
+  const sirLoot = await one(`select count(*)::int n from pickups p join arenas a on a.id = p.arena_id where a.event_id = $1`, [sir.ev.event_id]);
+  assert.ok(sirLoot.n < 400, 'Siruseri loot unchanged');
   // the zone shrinks towards Tower D with the Coimbatore radii
   const z = await one(`select set_config('hexa.campus', 'coimbatore', false), _zone_circle($1, 5) c, _loc_xy('cbt_d5') t`, [cbe.ev.event_id]);
   assert.ok(Math.abs(z.c[0] - z.t[0]) < 1e-6 && Math.abs(z.c[1] - z.t[1]) < 1e-6, 'final circle on Tower D');
