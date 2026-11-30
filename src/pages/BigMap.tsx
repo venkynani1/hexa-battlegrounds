@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MapData } from '../lib/game';
 import { floorLabel, TIER_COLOR, lootColor } from '../lib/game';
 import { ROADS, LOTS, FEATURES } from '../../content/campus.mjs';
+import { CityLayers, OSM_CREDIT } from '../components/CityLayers';
 import { Countdown } from '../components/ui';
 import { msUntil } from '../lib/time';
 import { SHORT } from '../components/CampusMap';
@@ -43,6 +44,8 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
 
   const byId = useMemo(() => new Map(map.locations.map((l) => [l.id, l])), [map]);
   const blocks = map.buildings || [];
+  const city = (map as any).campus === 'coimbatore';
+  const KMAX = city ? 40 : 6;
 
   function toMap(cx: number, cy: number): XY {
     const r = svg.current!.getBoundingClientRect();
@@ -66,7 +69,7 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
       const [a, b] = [...pts.current.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       if (g.d0 > 0) {
-        const k = Math.max(1, Math.min(6, g.k0 * (d / g.d0)));
+        const k = Math.max(1, Math.min(KMAX, g.k0 * (d / g.d0)));
         const c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         zoomAt(c.x, c.y, k);
         g.moved = true;
@@ -123,13 +126,14 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
       </div>
       <svg ref={svg} className="bm-svg" viewBox={`${vx} ${vy} ${box.w} ${box.h}`} preserveAspectRatio="xMidYMid meet"
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
-        onWheel={(e) => zoomAt(e.clientX, e.clientY, Math.max(1, Math.min(6, view.k * (e.deltaY > 0 ? 0.88 : 1.14))))}>
+        onWheel={(e) => zoomAt(e.clientX, e.clientY, Math.max(1, Math.min(KMAX, view.k * (e.deltaY > 0 ? 0.88 : 1.14))))}>
         <defs>
           <pattern id="bm-grass" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="24" height="24" fill="#6fa452" /><circle cx="6" cy="8" r="1.4" fill="#5f9446" /><circle cx="17" cy="18" r="1.2" fill="#7db45e" /></pattern>
           <mask id="bm-safe"><rect x="-2000" y="-2000" width="5000" height="5000" fill="white" />{cur && <circle cx={cur[0] * V} cy={cur[1] * V} r={cur[2] * V} fill="black" />}</mask>
         </defs>
         <g transform={`translate(${view.x} ${view.y}) scale(${k})`}>
           <rect x={-2000} y={-2000} width={V + 4000} height={V + 4000} fill="#5f9446" />
+          {city ? <CityLayers k={k} /> : <>
           <rect x={10} y={10} width={V - 20} height={V - 20} rx={30} fill="url(#bm-grass)" stroke="#d8d2c4" strokeWidth={8} />
           {/* parking yards, plaza, grounds */}
           {LOTS.map((l: any) => <rect key={l.id} x={l.x0 * V} y={l.y0 * V} width={(l.x1 - l.x0) * V} height={(l.y1 - l.y0) * V} fill="#646a72" stroke="#e8e4da" strokeWidth={2} />)}
@@ -147,6 +151,7 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
             <polyline points={r.pts.map((p: number[]) => `${p[0] * V},${p[1] * V}`).join(' ')} fill="none" stroke="#d9d3c4" strokeWidth={r.w * V + 6} strokeLinejoin="round" />
             <polyline points={r.pts.map((p: number[]) => `${p[0] * V},${p[1] * V}`).join(' ')} fill="none" stroke="#6b7079" strokeWidth={r.w * V} strokeLinejoin="round" />
           </g>)}
+          </>}
           {/* buildings: sealed ones are dark, buildings under alarm flash red */}
           {blocks.map((b) => {
             const L = lockOf(b.id); const sealed = L.some((l) => l.l === null && l.sealed); const alarm = L.some((l) => !l.sealed);
@@ -233,6 +238,7 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
           </g>
         ))}
       </svg>
+      {city && <small className="osm-credit">{OSM_CREDIT}</small>}
 
       <div className="bm-bottom">
         {marker && mB ? (

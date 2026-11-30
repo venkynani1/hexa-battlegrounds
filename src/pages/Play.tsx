@@ -1,4 +1,5 @@
 import { OnlineSquad, SquadComms } from '../components/Online';
+import { opsOf } from '../lib/campus';
 import { PlayerHelp } from '../components/HelpDesk';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -25,7 +26,8 @@ type Tab = 'world' | 'mission' | 'squad' | 'comms';
 export default function Play() {
   const nav = useNavigate();
   const token = store.get('hb_token');
-  const map = useMapData();
+  const [campus, setCampus] = useState<string | null>(null);
+  const map = useMapData(0, campus);
   // lean polling: send the hashes of what this phone already holds; the server leaves those sections out
   const lean = useRef<{ tok: string | null; h: Record<string, string>; d: any }>({ tok: null, h: {}, d: null });
   const leanOff = useRef(false);
@@ -58,6 +60,7 @@ export default function Play() {
       s?.arena?.shuttle_arrive_at, s?.arena?.roles_deadline, s?.arena?.zone_next_at, s?.mission?.relay?.fallback_at,
       s?.mission?.clue?.reveal_seconds ? new Date(new Date(s.mission.started_at).getTime() + s.mission.clue.reveal_seconds * 1000).toISOString() : null],
   });
+  useEffect(() => { const c = (live.data as any)?.campus; if (c && c !== campus) setCampus(c); }, [(live.data as any)?.campus]);
   const s = live.data;
   const [tab, setTab] = useState<Tab>('world');
   const [settings, setSettings] = useState(false);
@@ -852,7 +855,7 @@ function Results({ s }: { s: any }) {
       <div className="mega gold" style={{ fontSize: 'clamp(34px, 10vw, 64px)' }}>Squad {win?.number}</div>
       <div style={{ fontSize: 18 }}>{win?.name}</div>
       {champs
-        ? <div className="mega" style={{ fontSize: 26, marginTop: 12, whiteSpace: 'normal' }}>You are the Champions of Siruseri!</div>
+        ? <div className="mega" style={{ fontSize: 26, marginTop: 12, whiteSpace: 'normal' }}>You are the Champions of {opsOf(s.campus).short}!</div>
         : <p className="muted" style={{ marginTop: 12 }}>GG! Your squad finished with {mine?.points ?? 0} points, {mine?.missions ?? 0} missions and {mine?.battles ?? 0} fights won.</p>}
       <WelcomeNote />
     </div>

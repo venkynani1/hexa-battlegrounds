@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { opsOf } from '../lib/campus';
 import { useParams } from 'react-router-dom';
 import { friendly, rpc } from '../lib/api';
 import { useLive } from '../lib/live';
@@ -17,13 +18,15 @@ import { Countdown, FeedList, HostOverlays, Loading, QR, ThreatMeter } from '../
 
 export default function Screen() {
   const { token } = useParams();
-  const map = useMapData();
+  const [campus, setCampus] = useState<string | null>(null);
+  const map = useMapData(0, campus);
   const fetcher = useCallback(() => rpc('spectator_state', { p_token: token }), [token]);
   const [topics, setTopics] = useState<string[]>([]);
   const live = useLive<any>(fetcher, {
     topics, pollMs: 3000, pollFastMs: 2000,
     deadlines: (s) => [s?.arena?.shuttle_arrive_at, s?.arena?.roles_deadline, s?.arena?.zone_next_at, s?.sync?.deadline],
   });
+  useEffect(() => { const c = (live.data as any)?.campus; if (c && c !== campus) setCampus(c); }, [(live.data as any)?.campus]);
   const s = live.data;
   const [armed, setArmed] = useState(audioReady());
   useEffect(() => { if (s?.arena?.id && topics[0] !== `arena-${s.arena.id}`) setTopics([`arena-${s.arena.id}`]); }, [s?.arena?.id]);
@@ -103,7 +106,7 @@ function Head({ s, right }: { s: any; right?: React.ReactNode }) {
       <div className="row" style={{ gap: 18 }}>
         <div className="brand" style={{ fontSize: 0 }}><span className="l2" style={{ fontSize: 34 }}>Battlegrounds</span></div>
         <div className="col" style={{ gap: 2 }}>
-          <span className="up" style={{ color: 'var(--orange)', fontSize: 16 }}>Operation Siruseri · {s.arena.name}</span>
+          <span className="up" style={{ color: 'var(--orange)', fontSize: 16 }}>{opsOf(s.campus).op} · {s.arena.name}</span>
           <span className="tagline" style={{ fontSize: 12 }}>Drop. Decode. Dominate.</span>
         </div>
       </div>
@@ -119,7 +122,7 @@ function LobbyScreen({ s }: { s: any }) {
     <div className="screen" style={{ gridTemplateColumns: '1fr 1fr' }}>
       <Head s={s} />
       <div className="col" style={{ justifyContent: 'center', gap: 24 }}>
-        <div className="brand"><span className="l1" style={{ fontSize: 26 }}>Hexaware</span><span className="l2" style={{ fontSize: 'clamp(50px,7vw,120px)' }}>Battlegrounds</span><span className="l3" style={{ fontSize: 'clamp(26px,3vw,48px)' }}>Operation Siruseri</span></div>
+        <div className="brand"><span className="l1" style={{ fontSize: 26 }}>Hexaware</span><span className="l2" style={{ fontSize: 'clamp(50px,7vw,120px)' }}>Battlegrounds</span><span className="l3" style={{ fontSize: 'clamp(26px,3vw,48px)' }}>{opsOf(s.campus).op}</span></div>
         <div className="tagline" style={{ fontSize: 22 }}>Drop. Decode. Dominate.</div>
         <div className="row" style={{ gap: 24, alignItems: 'center' }}>
           <QR value={url} size={240} />
@@ -208,7 +211,7 @@ function PlayScreen({ s, map }: { s: any; map: MapData }) {
     <div className="cine-screen">
       <ProjectorWorld s={s} map={map} zoneWarn={zoneWarn} />
       <div className="cine-top">
-        <div className="cine-brand"><b>Operation Siruseri</b><span>{s.arena.name} · {board.length} squads in the fight</span></div>
+        <div className="cine-brand"><b>{opsOf(s.campus).op}</b><span>{s.arena.name} · {board.length} squads in the fight</span></div>
         <span className={`chip ${zoneWarn ? 'bad' : 'warn'}`} style={{ fontSize: 20, padding: '8px 16px' }}>☢ Zone {s.arena.zone_stage}{zoneWarn && <> · collapse in <Countdown to={s.arena.zone_next_at} /></>}</span>
       </div>
       <div className="cine-side"><PhaseBanner overlay={s.arena.overlay} /></div>
@@ -356,7 +359,7 @@ function ResultsScreen({ s }: { s: any }) {
       )}
       {step >= 6 && (tie
         ? <div className="mega" style={{ color: 'var(--orange)', fontSize: 'clamp(30px,5vw,80px)' }}>Tie at the top — tiebreaker challenge!</div>
-        : <div className="mega gold glitch" style={{ fontSize: 'clamp(36px,6.5vw,120px)' }}>Champions of Operation Siruseri!</div>)}
+        : <div className="mega gold glitch" style={{ fontSize: 'clamp(36px,6.5vw,120px)' }}>{opsOf(s.campus).champions}</div>)}
       {step >= 6 && <div className="tagline" style={{ fontSize: 'clamp(18px,2vw,30px)', marginTop: 12 }}>Welcome to Hexaware!!! You can expect many more like this!!</div>}
     </div>
   );

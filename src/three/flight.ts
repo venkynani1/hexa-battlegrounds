@@ -39,7 +39,8 @@ export class FlightStage {
   private camPos = new THREE.Vector3(60, 12, 40);
   progress = 0;
 
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(private canvas: HTMLCanvasElement, campus?: string) {
+    const cbe = campus === 'coimbatore';
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: PRESETS[currentQuality()].antialias, powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(PRESETS[currentQuality()].maxDpr, window.devicePixelRatio || 1));
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -52,10 +53,19 @@ export class FlightStage {
     // land, sea and the coastline running along the route
     const land = new THREE.Mesh(new THREE.PlaneGeometry(9000, 3000), new THREE.MeshLambertMaterial({ color: 0x7f9a5a }));
     land.rotation.x = -Math.PI / 2; land.position.set(2600, 0, -900); sc.add(land);
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 3000), new THREE.MeshStandardMaterial({ color: 0x2f74a8, roughness: 0.25, metalness: 0.2 }));
+    // Siruseri: the flight follows the coast; Coimbatore: inland over the Kongu plains towards the Western Ghats
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 3000), cbe ? new THREE.MeshLambertMaterial({ color: 0x8a8a52 }) : new THREE.MeshStandardMaterial({ color: 0x2f74a8, roughness: 0.25, metalness: 0.2 }));
     sea.rotation.x = -Math.PI / 2; sea.position.set(2600, -0.5, 1900); sc.add(sea);
     const beach = new THREE.Mesh(new THREE.PlaneGeometry(9000, 60), new THREE.MeshLambertMaterial({ color: 0xe9d7a8 }));
-    beach.rotation.x = -Math.PI / 2; beach.position.set(2600, 0.2, 420); sc.add(beach);
+    beach.rotation.x = -Math.PI / 2; beach.position.set(2600, 0.2, 420); if (!cbe) sc.add(beach);
+    if (cbe) {
+      // the Western Ghats rising behind Coimbatore
+      const hm = new THREE.MeshLambertMaterial({ color: 0x2f5a2c, flatShading: true });
+      for (let i = 0; i < 26; i++) {
+        const hgt = 160 + ((i * 97) % 230); const cone = new THREE.Mesh(new THREE.ConeGeometry(260 + ((i * 53) % 200), hgt, 7), hm);
+        cone.position.set(5400 + ((i * 131) % 900), hgt / 2 - 5, -1500 + ((i * 337) % 3000)); sc.add(cone);
+      }
+    }
 
     // the airport: runway with markings, taxiway, terminal and tower
     const rw = new THREE.Mesh(new THREE.PlaneGeometry(1500, 46), new THREE.MeshLambertMaterial({ color: 0x3a3d42 }));
@@ -94,7 +104,7 @@ export class FlightStage {
     // the campus at the end of the route
     const camp = new THREE.Group(); camp.position.set(5150, 0, 0);
     const lawn = new THREE.Mesh(new THREE.PlaneGeometry(560, 560), new THREE.MeshLambertMaterial({ color: 0x5f9a46 })); lawn.rotation.x = -Math.PI / 2; lawn.position.y = 0.3; camp.add(lawn);
-    const bm = new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.5 }); const gm = new THREE.MeshStandardMaterial({ color: 0x2f6f9a, roughness: 0.15, metalness: 0.5 });
+    const bm = new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.5 }); const gm = new THREE.MeshStandardMaterial({ color: cbe ? 0xc9b37a : 0x2f6f9a, roughness: 0.15, metalness: cbe ? 0.8 : 0.5 });
     for (const [x, z, w, h, d] of [[-130, -120, 120, 34, 70], [90, -150, 140, 40, 80], [140, 90, 120, 30, 90], [-120, 120, 90, 26, 70], [0, 10, 70, 20, 60]] as number[][]) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [bm, bm, bm, bm, gm, gm]); b.position.set(x, h / 2, z); camp.add(b);
     }

@@ -13,11 +13,15 @@ export default function WorldLab() {
     if (hp.get('q')) localStorage.setItem('hb_quality', hp.get('q')!);
     const shot = hp.get('shot') || 'street';
     let sc: WorldScene | null = null; let alive = true;
-    rpc<MapData>('map_data').then((map) => {
+    const campus = hp.get('campus');
+    rpc<MapData>('map_data', campus ? { p_campus: campus } : {}).then((map) => {
       if (!alive || !ref.current) return;
       const now = Date.now();
-      const others: WorldSquad[] = [[0.47, 0.6], [0.3, 0.62], [0.62, 0.56], [0.25, 0.56], [0.55, 0.8]].map(([x, y], i) => ({ key: `r${i}`, number: i + 2, x, y, at: now, vx: i % 2 ? 0.004 : -0.003, vy: 0.002 }));
-      const me = (o: Partial<WorldSquad>): WorldSquad => ({ key: 'me', number: 1, me: true, x: 0.194, y: 0.79, at: now, ...o });
+      const at = (id: string, dx = 0, dy = 0) => { const l = map.locations.find((x) => x.id === id); return l ? [l.x + dx, l.y + dy] : [0.5, 0.5]; };
+      const city = campus === 'coimbatore';
+      const others: WorldSquad[] = (city ? [at('cb_iltp', 0.004, 0.003), at('cb_sdb2', -0.003), at('cb_keeranatham'), at('cb_saravanampatti'), at('cb_prozone')] : [[0.47, 0.6], [0.3, 0.62], [0.62, 0.56], [0.25, 0.56], [0.55, 0.8]]).map(([x, y], i) => ({ key: `r${i}`, number: i + 2, x, y, at: now, vx: i % 2 ? 0.004 : -0.003, vy: 0.002 }));
+      const home = city ? at(hp.get('at') || 'cb_iltp', 0.006, 0.004) : [0.194, 0.79];
+      const me = (o: Partial<WorldSquad>): WorldSquad => ({ key: 'me', number: 1, me: true, x: home[0], y: home[1], at: now, ...o });
       const st: Record<string, { s: WorldState; mode?: 'follow' | 'orbit'; yaw?: number; zoom?: number }> = {
         street: { s: { squads: [me({ foot: true, buggy: [0.21, 0.8] }), ...others] }, yaw: 0.35 },
         interior: { s: { squads: [me({ foot: true, level: 1, bldg: 'eb2', x: 0.175, y: 0.69 })] }, yaw: -0.6, zoom: 1.2 },
@@ -35,6 +39,8 @@ export default function WorldLab() {
       sc = new WorldScene(ref.current, map, { mode: cfg.mode || 'follow' });
       if (cfg.yaw !== undefined) sc.yaw = cfg.yaw;
       if (cfg.zoom) sc.setZoom(cfg.zoom);
+      if (hp.get('zoom')) sc.setZoom(Number(hp.get('zoom')));
+      if (hp.get('yaw')) sc.yaw = Number(hp.get('yaw'));
       // the drop arrives a moment after the scene starts, so the big-screen cut plays from the top
       if (shot === 'drop') { sc.setState({ squads: others }); setTimeout(() => sc?.setState(cfg.s), 800); } else sc.setState(cfg.s);
       (window as any).__lab = { sc, cfg };

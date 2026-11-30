@@ -20,12 +20,16 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { VFX, zoneWallMaterial } from './vfx';
+import { CityLayer, CITY_S } from './city';
+import { LANDMARKS as CBE_LANDMARKS } from '../../content/coimbatore.mjs';
 import { AdaptiveResolution, currentQuality, FpsOverlay, FrameMonitor, PRESETS, Preset, Quality, showFps } from './quality';
 
-export const S = 560;
+export let S = 560; // world units across the map (Siruseri 1.6 km; the Coimbatore city map is drawn at 2800)
 const DROP_FROM = 140; const DROP_FALL_S = 9; const DROP_CUT_MS = 13000; // campus width in world units (a buggy is ~4.5 long)
 export { FLOOR_H };
-const W = (x: number, y: number, level = 0) => new THREE.Vector3((x - 0.5) * S, level * FLOOR_H, (y - 0.5) * S);
+// ground height under a campus point (0 on Siruseri; the terrain on the Coimbatore city map)
+let GROUND: (x: number, y: number) => number = () => 0;
+const W = (x: number, y: number, level = 0) => new THREE.Vector3((x - 0.5) * S, level * FLOOR_H + GROUND(x, y), (y - 0.5) * S);
 
 export type WorldSquad = {
   key: string; number: number; x: number; y: number; me?: boolean; ally?: boolean; inBattle?: boolean; down?: boolean; moving?: boolean;
@@ -492,6 +496,9 @@ export class WorldScene {
   private lastShotKey = '';
   shotLabel = '';
   private amb: Ambience;
+  /** Operation Coimbatore: the streamed city instead of the Siruseri campus */
+  private city: CityLayer | null = null;
+  private finalId = 'tr14';
   private ambAt = 0;
 
   constructor(private canvas: HTMLCanvasElement, map: MapData, opts: { onPick?: (id: string) => void; mode?: CameraMode; onEvent?: (kind: string, p?: THREE.Vector3) => void } = {}) {
@@ -516,7 +523,8 @@ export class WorldScene {
     this.scene.background = new THREE.Color(haze);
     this.scene.fog = new THREE.Fog(haze, 380, this.preset.fogFar);
 
-    this.buildSky();
+    S = (map as any).campus === 'coimbatore' ? CITY_S : 560;
+    this.buildSky((map as any).campus === 'coimbatore');
     // soft reflections so car paint, glass and steel pick up light like the real things
     // outdoor reflections: glass and car paint mirror this campus sky (blue above, warm sun, green-grey ground)
     this.scene.environment = skyEnvironment(this.renderer); this.scene.environmentIntensity = 0.5;
@@ -531,9 +539,11 @@ export class WorldScene {
     this.scene.add(this.sun, this.sun.target);
 
     for (const l of map.locations) this.locs.set(l.id, l);
+    const isCity = (map as any).campus === 'coimbatore';
+    if (isCity) this.finalId = 'cb_tower_d';
     const ft = (FEATURES as any[]).find((f) => f.kind === 'fountain');
     this.amb = new Ambience({ fountain: ft ? (() => { const c = W(ft.x, ft.y); return { x: c.x, y: 2, z: c.z }; })() : null, lowEnd: this.quality === 'low' });
-    this.buildWorld(map);
+    if (isCity) this.buildCityWorld(map); else this.buildWorld(map);
     this.buildZone();
 
     this.highlightRing = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
@@ -568,8 +578,8 @@ export class WorldScene {
   }
 
   // ── sky dome with sun glow and drifting clouds; hazy hills on the horizon ──
-  private buildSky() {
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(2200, 32, 16), new THREE.ShaderMaterial({
+  private buildSky(city = false) {
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(city ? 6000 : 2200, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: { top: { value: new THREE.Color(0x2f7fd6) }, mid: { value: new THREE.Color(0x8fc4f0) }, bottom: { value: new THREE.Color(0xdcecf7) }, sunDir: { value: new THREE.Vector3(-0.4, 0.55, 0.3).normalize() } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
@@ -598,6 +608,7 @@ export class WorldScene {
       this.animated.push(s);
       this.scene.add(s);
     }
+    if (city) return;
     // far city blocks / hills so the horizon is not empty
     const far = new Batch();
     const farMat = new THREE.MeshLambertMaterial({ color: 0xa9bccb, fog: true });
@@ -980,28 +991,9 @@ export class WorldScene {
 
     batch.flush(this.scene);
 
-    // ── place rings + labels (outdoors and ground floors; upstairs rooms show inside their building) ──
-    for (const l of map.locations) {
-      if (l.kind === 'start' || !l.enabled) continue;
-      const level = l.level || 0;
-      const c = W(l.x, l.y, level);
-      // a challenge box (or, at a lift, a lift call pad) instead of a circle on the floor
-      const ring = l.kind === 'stairs' ? this.makeLiftPad() : this.makeBox(l.id === 'tr14');
-      ring.position.set(c.x, c.y + 0.3, c.z);
-      // invisible tap target: never drawn (material.visible = false) but still hit by the picking ray
-      const fill = new THREE.Mesh(PICK_GEO, PICK_MAT);
-      fill.rotation.x = -Math.PI / 2; fill.position.set(c.x, c.y + 0.3, c.z);
-      fill.userData = { id: l.id, ring, level, bldg: level > 0 ? l.building : null };
-      this.pads.push(fill);
-      this.scene.add(ring, fill);
-      const name = l.kind === 'stairs' ? '🛗 LIFT' : SHORT_LABEL[l.id] || l.name.replace(/\s*\(.*\)$/, '').replace(' — Final Battleground', '');
-      const sp = labelSprite(name, l.id === 'tr14' ? '#ffd56b' : l.kind === 'stairs' ? '#5dff9e' : '#ffffff', 'rgba(10,16,28,0.7)', 0.7, true);
-      sp.position.set(c.x, c.y + 4.2, c.z);
-      this.labels.push({ sprite: sp, pos: sp.position.clone(), id: l.id, level, bldg: level > 0 ? l.building : null, inB: !!l.building });
-      this.scene.add(sp);
-    }
+    this.buildPlaces(map);
     // Training Room 14 beacon (hidden when you are inside Hexavarsity)
-    const tr = this.locs.get('tr14');
+    const tr = this.locs.get(this.finalId);
     if (tr) {
       const c = W(tr.x, tr.y);
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 160, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xffc23d, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
@@ -1128,6 +1120,48 @@ export class WorldScene {
   // Interior of a building: every floor is one open hall (like Free Fire's buildings): a tiled slab,
   // pillars, glass outer walls, a few low partitions for cover, and a glass lift in the core.
   // No ceilings, rooms or doors, so the third-person camera always sees the captain clearly.
+  /** challenge boxes, tap targets and name labels for every place */
+  private buildPlaces(map: MapData) {
+    // ── place rings + labels (outdoors and ground floors; upstairs rooms show inside their building) ──
+    for (const l of map.locations) {
+      if (l.kind === 'start' || !l.enabled) continue;
+      const level = l.level || 0;
+      const c = W(l.x, l.y, level);
+      // a challenge box (or, at a lift, a lift call pad) instead of a circle on the floor
+      const ring = l.kind === 'stairs' ? this.makeLiftPad() : this.makeBox(l.id === this.finalId);
+      ring.position.set(c.x, c.y + 0.3, c.z);
+      // invisible tap target: never drawn (material.visible = false) but still hit by the picking ray
+      const fill = new THREE.Mesh(PICK_GEO, PICK_MAT);
+      fill.rotation.x = -Math.PI / 2; fill.position.set(c.x, c.y + 0.3, c.z);
+      fill.userData = { id: l.id, ring, level, bldg: level > 0 ? l.building : null };
+      this.pads.push(fill);
+      this.scene.add(ring, fill);
+      const name = l.kind === 'stairs' ? '🛗 LIFT' : SHORT_LABEL[l.id] || l.name.replace(/\s*\(.*\)$/, '').replace(' — Final Battleground', '');
+      const sp = labelSprite(name, l.id === this.finalId ? '#ffd56b' : l.kind === 'stairs' ? '#5dff9e' : '#ffffff', 'rgba(10,16,28,0.7)', 0.7, true);
+      sp.position.set(c.x, c.y + 4.2, c.z);
+      this.labels.push({ sprite: sp, pos: sp.position.clone(), id: l.id, level, bldg: level > 0 ? l.building : null, inB: !!l.building });
+      this.scene.add(sp);
+    }
+  }
+
+  /** Operation Coimbatore: terrain, water, roads, streamed city tiles, landmarks, traffic + the places and Tower D beacon */
+  private buildCityWorld(map: MapData) {
+    const flat = map.locations.map((l) => [l.x, l.y]);
+    this.city = new CityLayer(this.scene, { quality: this.quality === 'low' ? 'low' : this.quality === 'balanced' ? 'medium' : 'high', landmarks: CBE_LANDMARKS as any, flat });
+    const city = this.city;
+    GROUND = (x, y) => city.height(x, y);
+    this.scene.fog = new THREE.Fog(0xcfe3f2, 500, this.preset.fogFar * 4);
+    this.camera.far = 9000; this.camera.updateProjectionMatrix();
+    this.buildPlaces(map);
+    const tr = this.locs.get(this.finalId);
+    if (tr) {
+      const c = W(tr.x, tr.y);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 260, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xffc23d, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      beam.position.set(c.x, 130, c.z);
+      this.beacon = beam; this.scene.add(beam);
+    }
+  }
+
   private buildInterior(B: Bldg) {
     const b = B.b; const g = new THREE.Group();
     const w = (b.x1 - b.x0) * S; const d = (b.y1 - b.y0) * S;
@@ -1305,7 +1339,7 @@ export class WorldScene {
     for (const p of this.pads) p.scale.setScalar(r * S); // the pick area; the box itself keeps its size
   }
   setMode(m: CameraMode) { this.mode = m; }
-  setZoom(z: number) { this.zoom = Math.max(0.45, Math.min(2.4, z)); }
+  setZoom(z: number) { this.zoom = Math.max(0.45, Math.min(this.city ? 9 : 2.4, z)); }
 
   private makeSquad(d: WorldSquad): SquadObj {
     const hex = squadHex(d.number);
@@ -1660,6 +1694,7 @@ export class WorldScene {
     const meObj = [...this.squads.values()].find((o) => o.data.me);
     if (live && meObj) { meObj.target.copy(W(live.x, live.y, live.level ?? meObj.data.level ?? 0)); meObj.data.moving = live.moving; }
     this.myLevel = live?.level ?? meObj?.data.level ?? 0;
+    if (this.city) this.city.update(this.camTarget, this.camera.position.y - this.camTarget.y, t);
     this.myBldg = live?.bldg ?? meObj?.data.bldg ?? null;
 
     for (const o of this.squads.values()) {
@@ -2060,7 +2095,7 @@ export class WorldScene {
       const side = new THREE.Vector3(fwd.z, 0, -fwd.x); const ang = 1.1 - Math.min(1, age / 9) * 0.8;
       pos = pp.clone().addScaledVector(fwd, -Math.cos(ang) * 70).addScaledVector(side, Math.sin(ang) * 70).add(new THREE.Vector3(0, 14, 0));
       look = pp.clone().addScaledVector(fwd, 20).setY(pp.y - 30);
-      this.shotLabel = inPlane ? '✈ Drop plane over Hexaware Siruseri' : '✈ The drop plane heads out';
+      this.shotLabel = inPlane ? (this.city ? '✈ Drop plane over Coimbatore' : '✈ Drop plane over Hexaware Siruseri') : '✈ The drop plane heads out';
     } else if (sh.kind === 'drop' && this.squads.get(sh.key!)) {
       const o = this.squads.get(sh.key!)!; const f = o.car.position;
       const a = sh.t0 / 997 + age * 0.12;
@@ -2165,6 +2200,7 @@ export class WorldScene {
   }
 
   dispose() {
+    if (this.city) { this.city.dispose(); this.city = null; GROUND = () => 0; S = 560; }
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
