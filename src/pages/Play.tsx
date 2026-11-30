@@ -1,4 +1,5 @@
 import { OnlineSquad, SquadComms } from '../components/Online';
+import { ArenaFiveBanner } from '../components/ArenaFive';
 import { opsOf } from '../lib/campus';
 import { PlayerHelp } from '../components/HelpDesk';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -365,6 +366,7 @@ function RoleReveal({ s }: { s: any }) {
 
 function FinaleBanner({ s }: { s: any }) {
   const st = FINALE_STAGES[s.arena.finale_stage] || FINALE_STAGES.A;
+  if (s.campus === 'coimbatore') return <ArenaFiveBanner stage={s.arena.finale_stage || 'A'} name={st.name} text={st.text} />;
   return (
     <div className="panel warn">
       <div className="kind-tag">Final battleground · Training Room 14</div>

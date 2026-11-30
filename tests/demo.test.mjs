@@ -196,7 +196,7 @@ test('demo: ending it deletes the whole event; real events are untouched', async
 });
 
 test('permissions: the browser can call only the public actions, and cannot read the new tables', async () => {
-  for (const f of ['host_fixed_cards(text, text)', 'card_event(text)', 'demo_create(int, int, text)', 'host_extras(text)', 'demo_view(text, int, text)',
+  for (const f of ['host_fixed_cards(text, text)', 'card_event(text)', 'demo_create(int, int, text, text)', 'host_extras(text)', 'demo_view(text, int, text)',
     'demo_status(text)', 'demo_control(text, boolean)', 'demo_pulse(text)', 'demo_end(text)', 'arena_positions(text)']) {
     assert.equal((await one(`select has_function_privilege('anon', $1, 'execute') ok`, [f])).ok, true, f);
   }

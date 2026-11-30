@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArenaFive, TowerDTransition } from '../components/ArenaFive';
 import { opsOf } from '../lib/campus';
 import { useParams } from 'react-router-dom';
 import { friendly, rpc } from '../lib/api';
@@ -258,11 +259,13 @@ function PlayScreen({ s, map }: { s: any; map: MapData }) {
 function FinaleScreen({ s, map }: { s: any; map: MapData }) {
   useNow(250);
   const stage = s.arena.finale_stage || 'A';
+  const cbe = s.campus === 'coimbatore';
+  const [lift, setLift] = useState(cbe);
   if (stage === 'D' && s.recap) return <FinalLockdown s={s} />;
   const st = FINALE_STAGES[stage];
-  return (
-    <div className="screen-full" style={{ justifyContent: 'flex-start', paddingTop: '4vh' }}>
-      <div className="up" style={{ color: 'var(--orange)', fontSize: 24 }}>Final battleground · Training Room 14</div>
+  const body = (
+    <div className="screen-full" style={{ justifyContent: 'flex-start', paddingTop: '4vh', background: cbe ? 'transparent' : undefined }}>
+      <div className="up" style={{ color: 'var(--orange)', fontSize: 24 }}>Final battleground · {opsOf(s.campus).final}</div>
       <div className="mega">Stage {stage}: {st?.name}</div>
       <div className="muted" style={{ fontSize: 22 }}>{st?.text}</div>
       {s.sync ? (
@@ -279,14 +282,21 @@ function FinaleScreen({ s, map }: { s: any; map: MapData }) {
             ))}
           </div>
         </>
+      ) : cbe ? (
+        <div className="a5-grid">
+          {s.squads.filter((q: any) => q.ready).map((q: any) => <div key={q.number} className="squad-tile"><b className="up" style={{ fontSize: 24 }}>#{q.number}</b><div style={{ fontSize: 14 }}>{q.name}</div></div>)}
+        </div>
       ) : (
         <div style={{ width: '70vw', height: '55vh', marginTop: 10 }}>
           <CampusMap map={map} zoneStage={5} interactive={false} height="100%" squads={s.squads.filter((q: any) => q.ready)} bigLabels />
         </div>
       )}
-      <div style={{ position: 'fixed', right: 16, bottom: 16, width: 380 }} className="panel"><ThreatMeter lock={s.arena.overlay?.lock || []} /></div>
+      {!cbe && <div style={{ position: 'fixed', right: 16, bottom: 16, width: 380 }} className="panel"><ThreatMeter lock={s.arena.overlay?.lock || []} /></div>}
     </div>
   );
+  if (!cbe) return body;
+  const board = [...(s.leaderboard || s.squads || [])].sort((a: any, b: any) => (b.points ?? 0) - (a.points ?? 0));
+  return <><ArenaFive squads={board.map((q: any) => ({ number: q.number, name: q.name, points: q.points }))}>{lift ? null : body}</ArenaFive>{lift && <TowerDTransition onDone={() => setLift(false)} />}</>;
 }
 
 function FinalLockdown({ s }: { s: any }) {

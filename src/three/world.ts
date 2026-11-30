@@ -1599,7 +1599,7 @@ export class WorldScene {
     this.quality = q; this.preset = PRESETS[q]; this.lowEnd = q === 'low';
     this.adaptive.scale = 1; this.monitor.reset();
     this.renderer.setPixelRatio(this.baseDpr());
-    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.far = this.preset.fogFar;
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.far = this.preset.fogFar * (this.city ? 4 : 1);
     this.renderer.shadowMap.enabled = this.preset.shadows;
     this.sun.castShadow = this.preset.shadows;
     if (this.preset.shadows) {

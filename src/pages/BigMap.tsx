@@ -2,6 +2,7 @@
 // place names, safe/next/red zones, airdrops and squads. Pinch/drag to look around, tap to drop a
 // marker (shows distance and run time), tap near a place to run there.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { fmtDist } from '../lib/campus';
 import type { MapData } from '../lib/game';
 import { floorLabel, TIER_COLOR, lootColor } from '../lib/game';
 import { ROADS, LOTS, FEATURES } from '../../content/campus.mjs';
@@ -259,13 +260,13 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
               })}
             </div>
             {mB.floors > 1 && level === 0 && canRun && <button className="btn primary" onClick={() => onRun(`${mB.id}_stairs`)}>Drive to the stairwell ⇅</button>}
-            <div className="muted" style={{ fontSize: 12 }}>{Math.round(dist * METERS)} m · upper floors: drive onto the green stairs ring and climb with ▲▼</div>
+            <div className="muted" style={{ fontSize: 12 }}>{fmtDist(dist, (map as any).campus)} · upper floors: drive onto the green stairs ring and climb with ▲▼</div>
           </div>
         ) : marker ? (
           <div className="bm-card">
             <div className="grow">
               <b>{place ? place.name : 'Marker'}</b>
-              <div className="muted">{Math.round(dist * METERS)} m · about {Math.max(1, Math.round(dist / speed))} s by buggy{place ? ` · ${place.reward}` : ''}{place && (place.level || 0) > 0 ? ` · ${floorLabel(place.level)}` : ''}</div>
+              <div className="muted">{fmtDist(dist, (map as any).campus)} · about {Math.max(1, Math.round(dist / speed))} s by buggy{place ? ` · ${place.reward}` : ''}{place && (place.level || 0) > 0 ? ` · ${floorLabel(place.level)}` : ''}</div>
             </div>
             {place && canRun && (!glide || Math.hypot(place.x - glide.x, place.y - glide.y) <= glide.r) && <button className="btn primary" onClick={() => onRun(place.id)}>{runLabel}</button>}
             {place && canRun && glide && Math.hypot(place.x - glide.x, place.y - glide.y) > glide.r && <span className="muted" style={{ fontSize: 13 }}>Too far to glide from the plane — pick a place inside the dashed circle.</span>}

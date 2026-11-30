@@ -78,6 +78,8 @@ function ribbon(pts: THREE.Vector3[], w: number, y: number): THREE.BufferGeometr
   return g;
 }
 
+const opts_q = (q: string) => (q === 'low' ? 110 : q === 'medium' ? 150 : 192);
+
 export class CityLayer {
   group = new THREE.Group();
   meta!: CityMeta;
@@ -97,7 +99,7 @@ export class CityLayer {
 
   constructor(private scene: THREE.Scene, private opts: { quality: 'low' | 'medium' | 'high'; landmarks: Landmark[]; flat: number[][] }) {
     this.flat = opts.flat;
-    this.radius = opts.quality === 'low' ? 1 : opts.quality === 'medium' ? 2 : 3;
+    this.radius = opts.quality === 'high' ? 2 : 1;
     this.scene.add(this.group);
     this.ready = loadCityData().then(({ meta, base, ter }) => {
       if (this.disposed) return;
@@ -124,7 +126,7 @@ export class CityLayer {
   }
 
   private buildTerrain() {
-    const N = 192; const ext = 1.6;                        // the map square plus a margin of countryside
+    const N = opts_q(this.opts.quality); const ext = 1.6;                        // the map square plus a margin of countryside
     const g = new THREE.PlaneGeometry(CITY_S * ext, CITY_S * ext, N, N);
     g.rotateX(-Math.PI / 2);
     const pos = g.getAttribute('position') as THREE.BufferAttribute;
@@ -208,7 +210,7 @@ export class CityLayer {
       const pier = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 1, 1.2), mat.pillar, piers.length);
       const m4 = new THREE.Matrix4();
       piers.forEach((p, i) => { m4.compose(new THREE.Vector3(p.x, p.y / 2, p.z), new THREE.Quaternion(), new THREE.Vector3(1, Math.max(0.2, p.y), 1)); pier.setMatrixAt(i, m4); });
-      pier.castShadow = true; this.group.add(pier);
+      pier.castShadow = false; this.group.add(pier);
     }
     // streetlights along the arterials (lit at dusk on the projector), sparse instancing
     const lamps: THREE.Vector3[] = [];
@@ -232,7 +234,7 @@ export class CityLayer {
     let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const d = v[j * n + i] / 255; if (d < 0.04) continue;
-      const k = Math.min(6, Math.round(d * 10));
+      const k = Math.min(3, Math.round(d * 6));
       for (let q = 0; q < k; q++) cells.push([(i + rnd()) / n, (j + rnd()) / n, d]);
     }
     const box = new THREE.BoxGeometry(1, 1, 1); box.translate(0, 0.5, 0);
@@ -348,7 +350,7 @@ export class CityLayer {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       g.setIndex(idx); g.computeVertexNormals();
-      const m = new THREE.Mesh(g, mat.bld); m.castShadow = true; m.receiveShadow = true; grp.add(m);
+      const m = new THREE.Mesh(g, mat.bld); m.castShadow = false; m.receiveShadow = true; grp.add(m);
     }
     // the black Sintex water tank on every other roof
     if (tanks.length) {
@@ -376,7 +378,7 @@ export class CityLayer {
       const x = ox + rnd() * TU; const z = oz + rnd() * TU; const y = this.height(x / CITY_S + 0.5, z / CITY_S + 0.5);
       const s = 0.6 + rnd() * 0.7; m4.compose(new THREE.Vector3(x, y + 0.5 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s * 1.1, s)); trees.setMatrixAt(i, m4);
     }
-    trees.castShadow = true; grp.add(trees);
+    trees.castShadow = false; grp.add(trees);
     return grp;
   }
 

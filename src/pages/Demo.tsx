@@ -22,12 +22,13 @@ export default function Demo() {
 function Start({ onStart }: { onStart: (s: Session) => void }) {
   const [maps, setMaps] = useState(1);
   const [length, setLength] = useState('quick');
+  const [campus, setCampus] = useState<'siruseri' | 'coimbatore'>(new URLSearchParams(location.search).get('map') === 'coimbatore' ? 'coimbatore' : 'siruseri');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   async function go() {
     setBusy(true); setErr('');
     try {
-      const r = await rpc<any>('demo_create', { p_maps: maps, p_squads: 15, p_length: length });
+      const r = await rpc<any>('demo_create', { p_maps: maps, p_squads: 15, p_length: length, ...(campus === 'coimbatore' ? { p_campus: 'coimbatore' } : {}) });
       onStart({ token: r.token, code: r.code });
     } catch (e) { setErr(friendly(e)); } finally { setBusy(false); }
   }
@@ -36,6 +37,13 @@ function Start({ onStart }: { onStart: (s: Session) => void }) {
       <div className="demo-start">
         <div className="brand" style={{ alignItems: 'flex-start' }}><span className="l1">Demo mode</span><span className="l2">Battlegrounds</span></div>
         <p style={{ margin: 0 }}>See a whole match without gathering 60 people. Dummy squads of four play by themselves on the real map with the real rules. You watch the big screen, open any dummy player's phone, or take a squad over and play against the rest.</p>
+        <div className="panel col">
+          <div className="panel-title">Which operation?</div>
+          <div className="mode-pick">
+            <button className={campus === 'siruseri' ? 'on' : ''} aria-pressed={campus === 'siruseri'} onClick={() => setCampus('siruseri')}><b>Operation Siruseri</b><small>Chennai campus</small></button>
+            <button className={campus === 'coimbatore' ? 'on' : ''} aria-pressed={campus === 'coimbatore'} onClick={() => setCampus('coimbatore')}><b>Operation Coimbatore</b><small>56 km city map · Tower D finale</small></button>
+          </div>
+        </div>
         <div className="panel col">
           <div className="panel-title">How many maps?</div>
           <div className="demo-opts">
