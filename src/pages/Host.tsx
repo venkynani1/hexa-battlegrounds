@@ -30,7 +30,7 @@ function HostLogin({ onLogin }: { onLogin: (t: string) => void }) {
   const [name, setName] = useState('Hexaware Battlegrounds × Operation Siruseri');
   const [secret, setSecret] = useState('');
   const [audience, setAudience] = useState<'mavericks' | 'segue'>('mavericks');
-  const [minutes, setMinutes] = useState<60 | 90 | 120>(60);
+  const [minutes, setMinutes] = useState<number>(60);
   const [oneMap, setOneMap] = useState(true);
   const [campus, setCampus] = useState<'siruseri' | 'coimbatore'>('siruseri');
   const [err, setErr] = useState('');
@@ -44,7 +44,7 @@ function HostLogin({ onLogin }: { onLogin: (t: string) => void }) {
         : await rpc('host_create_event', { p_code: code, p_name: name, p_secret: secret, p_arenas: 1 });
       store.set('hb_host_code', r.code);
       // every new event (in person and online) uses squad-code check-in; maps open by themselves
-      if (mode === 'create') await rpc('host_settings', { p_token: r.token, p_settings: { online: 1, campus: campus === 'coimbatore' ? 1 : 0, segue: audience === 'segue' ? 1 : 0, game_minutes: minutes, auto_reveal: 0, ...(oneMap ? { arena_size: 35, online_max_maps: 1 } : { arena_size: 15, online_max_maps: 8 }) } });
+      if (mode === 'create') await rpc('host_settings', { p_token: r.token, p_settings: { online: 1, campus: campus === 'coimbatore' ? 1 : 0, segue: audience === 'segue' ? 1 : 0, game_minutes: minutes, auto_reveal: 1, ...(oneMap ? { arena_size: 35, online_max_maps: 1 } : { arena_size: 15, online_max_maps: 8 }) } });
       onLogin(r.token);
     } catch (ex) { setErr(friendly(ex)); } finally { setBusy(false); }
   }
@@ -70,7 +70,7 @@ function HostLogin({ onLogin }: { onLogin: (t: string) => void }) {
                   <span aria-hidden>🏙</span><b>Operation Siruseri</b><small>Chennai · the Hexaware Siruseri campus, walk-in buildings, Training Room 14 finale.</small>
                 </button>
                 <button type="button" role="radio" aria-checked={campus === 'coimbatore'} className={campus === 'coimbatore' ? 'on' : ''} onClick={() => { setCampus('coimbatore'); if (name.includes('Operation')) setName('Hexaware Battlegrounds × Operation Coimbatore'); }}>
-                  <span aria-hidden>⛰</span><b>Operation Coimbatore</b><small>56 km of real Coimbatore, 45 mission points, finale at India Land Tech Park Tower D, 5th floor.</small>
+                  <span aria-hidden>⛰</span><b>Operation Coimbatore</b><small>3 km around India Land Tech Park: real streets and buildings, 68 places, finale on Tower D's 5th floor.</small>
                 </button>
               </div>
               <a className="muted" style={{ fontSize: 13 }} href={`/preview/${campus}`} target="_blank" rel="noreferrer">Preview the {opsOf(campus).short} map ↗</a>
@@ -100,9 +100,9 @@ function HostLogin({ onLogin }: { onLogin: (t: string) => void }) {
             <div className="field">
               <span className="lbl" id="len">How long is the game?</span>
               <div className="mode-pick three" role="radiogroup" aria-labelledby="len">
-                {([60, 90, 120] as const).map((m) => (
+                {[45, 60, 75, 90, 105, 120].map((m) => (
                   <button key={m} type="button" role="radio" aria-checked={minutes === m} className={minutes === m ? 'on' : ''} onClick={() => setMinutes(m)}>
-                    <b>{m === 60 ? '1 hour' : m === 90 ? '1½ hours' : '2 hours'}</b><small>{m === 60 ? '3 finale battles' : m === 90 ? 'longer phases, more airdrops' : '4 finale battles, slowest zone'}</small>
+                    <b>{m} min</b><small>{LEN_LABEL[String(m)][1]}</small>
                   </button>
                 ))}
               </div>
@@ -916,7 +916,8 @@ function Logs({ d, token, arenas, cmd, map }: { d: any; token: string; arenas: a
 
 // ── Online edition: join link, maps that open by themselves, attendance export ──
 const LEN_LABEL: Record<string, [string, string]> = {
-  '60': ['1 hour', '3 finale battles'], '90': ['1½ hours', 'longer phases'], '120': ['2 hours', '4 finale battles'],
+  '45': ['45 min', '2 finale battles'], '60': ['60 min', '3 finale battles'], '75': ['75 min', '3 finale battles'],
+  '90': ['90 min', 'longer phases'], '105': ['105 min', '4 finale battles'], '120': ['120 min', '4 finale battles'],
   quick: ['Quick test', 'about 10 minutes'],
 };
 function OnlinePanel({ d, token, cmd }: { d: any; token: string; cmd?: Cmd }) {
@@ -931,7 +932,7 @@ function OnlinePanel({ d, token, cmd }: { d: any; token: string; cmd?: Cmd }) {
     catch (e) { toast(friendly(e), 'bad'); }
   }
   const chosen = String(d.event.settings.game_minutes || '');
-  const [length, setLength] = useState<string>(['60', '90', '120'].includes(chosen) ? chosen : '60');
+  const [length, setLength] = useState<string>(['45', '60', '75', '90', '105', '120'].includes(chosen) ? chosen : '60');
   const [starting, setStarting] = useState(false);
   async function startGame() {
     if (!sum) return;
@@ -993,6 +994,10 @@ function OnlinePanel({ d, token, cmd }: { d: any; token: string; cmd?: Cmd }) {
           <div className="panel-title" style={{ alignSelf: 'flex-start' }}>{ONLINE ? 'Online join link — paste it in the Teams call chat' : 'Join QR — show it on the big screen'}</div>
           <QR value={joinUrl} size={180} />
           <code className="mono">{joinUrl}</code>
+          {d.arenas?.[0]?.spectator_token && (
+            <button className="btn primary big block proj-open" onClick={() => window.open(`/screen/${d.arenas[0].spectator_token}`, '_blank')}>📽 Open the projector screen</button>
+          )}
+          {<ol className="host-steps"><li><b>Open the projector</b> — it shows this QR and the squads as they fill</li><li><b>Squads join</b> by scanning it</li><li><b>Press Start</b> below — the copilot runs the match and the results reveal by themselves</li></ol>}
           <div className="row"><button className="btn sm" onClick={() => { navigator.clipboard?.writeText(joinUrl); toast('Copied', 'good'); }}>Copy link</button>
             <BigQR url={joinUrl} code={d.event.code} name={d.event.name} />
             <button className="btn sm gold" onClick={attendance}>⬇ Attendance (CSV)</button></div>
@@ -1036,12 +1041,12 @@ function OnlinePanel({ d, token, cmd }: { d: any; token: string; cmd?: Cmd }) {
             <div className={sum.short ? 'warn' : ''}><b>{sum.short}</b><small>short (1–2) — merged at start</small></div>
           </div>
           <div className="auto-lengths">
-            {['60', '90', '120', 'quick'].map((l) => (
+            {['45', '60', '75', '90', '105', '120', 'quick'].map((l) => (
               <button key={l} className={length === l ? 'on' : ''} onClick={() => setLength(l)}><b>{LEN_LABEL[l][0]}</b><span>{LEN_LABEL[l][1]}</span></button>
             ))}
           </div>
           <button className="btn primary big auto-start" disabled={starting || sum.squads === 0} onClick={startGame}>{starting ? 'Starting…' : `▶ Start — all ${sum.squads} squads on one map`}</button>
-          <p className="muted" style={{ fontSize: 13, margin: 0 }}>Press when everyone is in the lobby. Small squads are merged, everybody boards the same plane, and the autopilot runs the whole match: flight, drop, challenges, zone, airdrops, lockdowns, finale. You only press Reveal at the end.</p>
+          <p className="muted" style={{ fontSize: 13, margin: 0 }}>Press when everyone is in the lobby. Small squads are merged, everybody boards the same plane, and the autopilot runs the whole match: flight, drop, challenges, zone, airdrops, lockdowns, finale. The results show on the projector by themselves at the end.</p>
         </div>
       )}
       {sum && !sum.started && !sum.auto && !single && (
@@ -1056,7 +1061,7 @@ function OnlinePanel({ d, token, cmd }: { d: any; token: string; cmd?: Cmd }) {
             <div><b>{Math.min(sum.maps_needed, sum.max_maps)}</b><small>map{sum.maps_needed > 1 ? 's' : ''} at start</small></div>
           </div>
           <div className="auto-lengths">
-            {['60', '90', '120', 'quick'].map((l) => (
+            {['45', '60', '75', '90', '105', '120', 'quick'].map((l) => (
               <button key={l} className={length === l ? 'on' : ''} onClick={() => setLength(l)}>
                 <b>{LEN_LABEL[l][0]}</b><span>{LEN_LABEL[l][1]}</span>
               </button>

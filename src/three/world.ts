@@ -2067,6 +2067,7 @@ export class WorldScene {
       this.amb.update({ cam, fwd, up: this.camera.up, scene, engines, plane: this.planeData && this.plane ? this.plane.position : null });
     }
     if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
+    if (this.shotWaiters.length) { const w = this.shotWaiters.splice(0); const src = this.renderer.domElement; for (const f of w) f(src); }
     if (shook) this.camera.position.copy(this.camPos);
     this.fpsOverlay?.update(this.monitor, this.adaptive.scale, this.quality, this.renderer.info, nowMs);
   };
@@ -2217,6 +2218,23 @@ export class WorldScene {
     B.body.visible = B.fade > 0.02;
     B.body.castShadow = solid;
     for (const e of B.extras) e.visible = B.fade > 0.5;
+  }
+
+  private shotWaiters: ((c: HTMLCanvasElement) => void)[] = [];
+  /** a photo of the next rendered frame (JPEG data URL, at most 1280 px wide) — for the player's memories */
+  capture(maxW = 1280): Promise<string | null> {
+    return new Promise((res) => {
+      const t = setTimeout(() => res(null), 1500);
+      this.shotWaiters.push((src) => {
+        clearTimeout(t);
+        try {
+          const k = Math.min(1, maxW / src.width); const c = document.createElement('canvas');
+          c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+          c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height);
+          res(c.toDataURL('image/jpeg', 0.78));
+        } catch { res(null); }
+      });
+    });
   }
 
   dispose() {

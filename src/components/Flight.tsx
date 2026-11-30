@@ -5,6 +5,7 @@ import { ROLES, Role } from '../lib/game';
 import { secondsLeft, serverTime, useNow } from '../lib/time';
 import { Countdown } from './ui';
 import { opsOf } from '../lib/campus';
+import { SquadPicture } from './Photoshoot';
 
 /** Boarding group label for a squad's bus/group number (host roster). */
 export const busCode = (n?: number | null) => (n ? `Group ${String.fromCharCode(64 + Math.min(26, n))}` : '—');
@@ -75,6 +76,7 @@ export function BoardingPass({ s }: { s: any }) {
         <span className="bp-air">✈ Hexaware Air</span>
         <span className="bp-class">BOARDING PASS</span>
       </div>
+      <div className="bp-photo"><SquadPicture team={s.team} v={s.photo?.has ? s.photo.v : 0} /><span>SQUAD {String(s.team.number).padStart(2, '0')} · {s.team.name}</span></div>
       <div className="bp-route">
         <div><b>MAA</b><small>Chennai</small></div>
         <span className="bp-plane" aria-hidden>✈</span>

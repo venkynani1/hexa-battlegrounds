@@ -1,4 +1,5 @@
 import { OnlineSquad, SquadComms } from '../components/Online';
+import { PhotoCard, PhotoshootLayer } from '../components/Photoshoot';
 import { ArenaFiveBanner } from '../components/ArenaFive';
 import { opsOf } from '../lib/campus';
 import { PlayerHelp } from '../components/HelpDesk';
@@ -160,10 +161,11 @@ export default function Play() {
           </aside>
         </>
       )}
+      <PhotoshootLayer s={s} token={token} refresh={live.refresh} />
       {!inGame && (
         <main className="content">
           {phase === 'lobby' && <Lobby s={s} token={token} refresh={live.refresh} />}
-          {phase === 'boarding' && <>{s.online && <OnlineSquad s={s} token={token} refresh={live.refresh} />}<Lounge s={s} /></>}
+          {phase === 'boarding' && <>{s.online && <OnlineSquad s={s} token={token} refresh={live.refresh} />}<PhotoCard s={s} token={token} refresh={live.refresh} /><Lounge s={s} /></>}
           {phase === 'shuttle' && <><Cabin s={s} /><Roles s={s} token={token} refresh={live.refresh} /></>}
           {phase === 'roles' && (s.arena.overlay?.flight ? <><Approach s={s} /><Roles s={s} token={token} refresh={live.refresh} /></> : <Roles s={s} token={token} refresh={live.refresh} />)}
           {(phase === 'results' || phase === 'ended') && <Results s={s} />}
@@ -277,6 +279,7 @@ function Lobby({ s, token, refresh }: { s: any; token: string; refresh: () => vo
   return (
     <>
       {s.online && <OnlineSquad s={s} token={token} refresh={refresh} />}
+      <PhotoCard s={s} token={token} refresh={refresh} />
       <Lounge s={s} />
       <HowToPlay />
     </>
@@ -859,9 +862,15 @@ function Results({ s }: { s: any }) {
       {champs
         ? <div className="mega" style={{ fontSize: 26, marginTop: 12, whiteSpace: 'normal' }}>You are the Champions of {opsOf(s.campus).short}!</div>
         : <p className="muted" style={{ marginTop: 12 }}>GG! Your squad finished with {mine?.points ?? 0} points, {mine?.missions ?? 0} missions and {mine?.battles ?? 0} fights won.</p>}
+      <MemoriesButton />
       <WelcomeNote />
     </div>
   );
+}
+
+function MemoriesButton() {
+  const hash = window.location.hash.includes('demo=') ? window.location.hash : '';
+  return <a className="btn gold big block mem-btn" href={`/memories${hash}`}>📸 Download memories</a>;
 }
 
 /** the closing message on every phone once the match is over */

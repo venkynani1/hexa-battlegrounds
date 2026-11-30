@@ -41,7 +41,7 @@ function Start({ onStart }: { onStart: (s: Session) => void }) {
           <div className="panel-title">Which operation?</div>
           <div className="mode-pick">
             <button className={campus === 'siruseri' ? 'on' : ''} aria-pressed={campus === 'siruseri'} onClick={() => setCampus('siruseri')}><b>Operation Siruseri</b><small>Chennai campus</small></button>
-            <button className={campus === 'coimbatore' ? 'on' : ''} aria-pressed={campus === 'coimbatore'} onClick={() => setCampus('coimbatore')}><b>Operation Coimbatore</b><small>56 km city map · Tower D finale</small></button>
+            <button className={campus === 'coimbatore' ? 'on' : ''} aria-pressed={campus === 'coimbatore'} onClick={() => setCampus('coimbatore')}><b>Operation Coimbatore</b><small>India Land Tech Park · Tower D finale</small></button>
           </div>
         </div>
         <div className="panel col">
