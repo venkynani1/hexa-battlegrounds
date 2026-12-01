@@ -140,3 +140,20 @@ test('buggies wait in a parking aisle, and no ground place stands in the water',
     assert.deepEqual(wet, [], `${campus}: places in the fountain or the pond`);
   }
 });
+
+test('tapping the same destination again mid-run keeps the squad where it is, and the answer gives the real route time', async () => {
+  const from = await one(`select x, y from locations where id = _campus_id('gate_1')`);
+  await place(from.x, 0.93);
+  const dest = await one(`select l.id from locations l where l.level = 0 and l.building is not null and l.kind <> 'stairs' and l.enabled order by l.y limit 1`);
+  const r1 = await call('captain_move', cap, dest.id);
+  const stored = await one(`select extract(epoch from travel_arrive_at - now()) s from teams where id = $1`, [team]);
+  assert.ok(Math.abs(Number(r1.seconds) - Number(stored.s)) < 1, `the answer (${r1.seconds}s) is the stored route time (${stored.s}s)`);
+  // half way along
+  const secs = Number(stored.s);
+  await db.query(`update teams set travel_started_at = now() - ($2 || ' seconds')::interval, travel_arrive_at = now() + ($2 || ' seconds')::interval where id = $1`, [team, String(secs / 2)]);
+  const mid = (await one(`select _team_xy(t) p from teams t where id = $1`, [team])).p;
+  await call('captain_move', cap, dest.id).catch(() => null);
+  const after = (await one(`select _team_xy(t) p, travel_path from teams t where id = $1`, [team]));
+  assert.ok(Math.hypot(after.p[0] - mid[0], after.p[1] - mid[1]) < 0.003, `no snap back: ${mid} → ${after.p}`);
+  if (after.travel_path) assert.ok(Math.hypot(after.travel_path[0] - mid[0], after.travel_path[1] - mid[1]) < 0.003, 'the new route starts where the squad is');
+});

@@ -19,7 +19,7 @@ import BottleShoot from '../components/BottleShoot';
 import MemoryCards from '../components/MemoryCards';
 import { Bomb, PatternLock, SignalLights } from '../components/ClueGames';
 import PlayingCards from '../components/PlayingCards';
-import { Approach, Cabin, flightTimes, GateBeat, Lounge } from '../components/Flight';
+import { Approach, Cabin, flightTimes, GateBeat, Lounge, preloadBoarding } from '../components/Flight';
 import { PhaseBanner } from '../components/Phase';
 import { Countdown, FeedList, HostOverlays, HpBar, Loading, SettingsSheet, Sheet, TimerBar, toast, ZoneChip } from '../components/ui';
 
@@ -165,7 +165,7 @@ export default function Play() {
       <PhotoshootLayer s={s} token={token} refresh={live.refresh} />
       {!inGame && (
         <main className="content">
-          {phase === 'lobby' && <Lobby s={s} token={token} refresh={live.refresh} />}
+          {phase === 'lobby' && (preloadBoarding(), <Lobby s={s} token={token} refresh={live.refresh} />)}
           {phase === 'boarding' && <><GateBeat s={s} />{s.online && <OnlineSquad s={s} token={token} refresh={live.refresh} />}<PhotoCard s={s} token={token} refresh={live.refresh} /><Lounge s={s} /></>}
           {phase === 'shuttle' && <><Cabin s={s} /><Roles s={s} token={token} refresh={live.refresh} /></>}
           {phase === 'roles' && (s.arena.overlay?.flight ? <><Approach s={s} /><Roles s={s} token={token} refresh={live.refresh} /></> : <Roles s={s} token={token} refresh={live.refresh} />)}

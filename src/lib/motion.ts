@@ -113,7 +113,15 @@ export function useShots(arenaId: string | null | undefined, onShot: (s: Shot) =
   useEffect(() => {
     if (!supabase || !arenaId) return;
     const c = supabase.channel(`fx-${arenaId}`, { config: { broadcast: { self: false, ack: false } } });
-    c.on('broadcast', { event: 's' }, ({ payload }) => { if (payload && typeof (payload as any).a === 'number') cb.current(payload as Shot); });
+    c.on('broadcast', { event: 's' }, ({ payload }) => {
+      // anyone with the page could send on this channel: accept only well-formed shots (effects only — the server owns damage)
+      const p = payload as any;
+      const int = (v: any) => Number.isInteger(v) && v > 0 && v < 1000;
+      if (!p || !int(p.a) || !int(p.b) || p.a === p.b || typeof p.hit !== 'boolean') return;
+      cb.current({ a: p.a, b: p.b, hit: p.hit, crit: p.crit === true, ko: p.ko === true,
+        dmg: typeof p.dmg === 'number' && p.dmg >= 0 && p.dmg <= 100 ? Math.round(p.dmg) : undefined,
+        w: typeof p.w === 'string' && /^[a-z0-9_]{1,24}$/.test(p.w) ? p.w : undefined });
+    });
     c.subscribe();
     chan.current = c;
     return () => { supabase!.removeChannel(c); chan.current = null; };

@@ -71,6 +71,13 @@ export function BoardingBeat({ s, colors }: { s: any; colors?: string[] }) {
 // Real footage of an airliner taking off (public/video/takeoff.mp4 — see public/video/README.md for the
 // spec and the licence rules). It is optional: when the file is not there, cannot be decoded or autoplay is
 // refused, the 3D take-off underneath is simply left showing.
+/** fetch the boarding scene and the take-off clip while people wait in the lobby (Start then plays them at once) */
+let preloaded = false;
+export function preloadBoarding() {
+  if (preloaded) return; preloaded = true;
+  import('../three/boarding').catch(() => { preloaded = false; });
+  takeoffAvailable().then((ok) => { if (ok) { const l = document.createElement('link'); l.rel = 'preload'; l.as = 'video'; l.href = TAKEOFF.mp4; document.head.appendChild(l); } });
+}
 const TAKEOFF = { mp4: '/video/takeoff.mp4', portrait: '/video/takeoff-portrait.mp4', webm: '/video/takeoff.webm', poster: '/video/takeoff.jpg', max: 9 };
 let takeoffProbe: Promise<boolean> | null = null;
 /** one HEAD request per page load; a missing file on a single-page host answers 200 text/html, so the type is checked */

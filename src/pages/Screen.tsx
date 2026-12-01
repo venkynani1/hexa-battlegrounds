@@ -7,14 +7,14 @@ import { useLive } from '../lib/live';
 import { nudgeArena } from '../lib/nudge';
 import { msUntil, progress, secondsLeft, serverTime, useNow, fmtClock } from '../lib/time';
 import { zoneNow } from '../lib/zone';
-import { useShots } from '../lib/motion';
+import { onRoute, useShots } from '../lib/motion';
 import type { WorldScene } from '../three/world';
 import { feedText, FINALE_STAGES, KIND_LABEL, MapData, squadHex, useMapData, ZONE_TEXT } from '../lib/game';
 import { sfx, unlockAudio, audioReady } from '../lib/sound';
 import CampusMap from '../components/CampusMap';
 import { lazy, Suspense, useState as useStateR } from 'react';
 const World3D = lazy(() => import('../three/World3D'));
-import { FlightScreen, GateScreen } from '../components/Flight';
+import { FlightScreen, GateScreen, preloadBoarding } from '../components/Flight';
 import { PhaseBanner } from '../components/Phase';
 import { Countdown, FeedList, HostOverlays, Loading, QR, ThreatMeter } from '../components/ui';
 import { SquadPicture } from '../components/Photoshoot';
@@ -64,7 +64,7 @@ export default function Screen() {
       )}
       {alert && <div className={`broadcast ${alert.tone === 'good' ? 'info' : ''}`} style={{ fontSize: 26, padding: 18 }}>{alert.text}</div>}
       <StoryFlash lock={s.arena?.overlay?.lock || []} />
-      {phase === 'lobby' && <LobbyScreen s={s} />}
+      {phase === 'lobby' && (preloadBoarding(), <LobbyScreen s={s} />)}
       {phase === 'boarding' && <GateScreen s={s} />}
       {(phase === 'shuttle' || (phase === 'roles' && s.arena.overlay?.flight)) && <FlightScreen s={s} />}
       {phase === 'roles' && !s.arena.overlay?.flight && <RolesScreen s={s} />}
@@ -196,10 +196,14 @@ function ProjectorWorld({ s, map, zoneWarn }: { s: any; map: MapData; zoneWarn: 
   const [caption, setCaption] = useStateR('');
   useEffect(() => { const t = setInterval(() => setCaption(scene.current?.shotLabel || ''), 400); return () => clearInterval(t); }, []);
   const state = {
-    squads: squads.filter((q: any) => q.pos).map((q: any) => ({ key: String(q.number), number: q.number, x: q.pos[0], y: q.pos[1], ally: false, inBattle: q.in_battle, down: q.state === 'recovery', label: `SQ ${q.number}`,
-      vx: q.vel?.[0] || 0, vy: q.vel?.[1] || 0, at: new Date(s.server_now).getTime(), level: q.level || 0, bldg: q.bldg,
+    squads: squads.filter((q: any) => q.pos).map((q: any) => {
+      // a squad on a route is drawn on that route, exactly as the phones draw it (round the buildings, in at the door)
+      const rt = Array.isArray(q.travel_path) ? onRoute({ path: q.travel_path, t0: q.travel_started_at, t1: q.travel_arrive_at }, serverTime()) : null;
+      return { key: String(q.number), number: q.number, x: rt ? rt.x : q.pos[0], y: rt ? rt.y : q.pos[1], ally: false, inBattle: q.in_battle, down: q.state === 'recovery', label: `SQ ${q.number}`,
+      vx: rt ? rt.vx : q.vel?.[0] || 0, vy: rt ? rt.vy : q.vel?.[1] || 0, at: rt ? serverTime() : new Date(s.server_now).getTime(), level: q.level || 0, bldg: q.bldg,
       foot: (q.vehicle && q.vehicle !== 'in') || q.parachute, buggy: q.buggy || null, chute: !!q.parachute, hidden: !!q.in_plane,
-      landAt: q.parachute && q.land_at ? new Date(q.land_at).getTime() : undefined, jumpAt: q.jump_at ? new Date(q.jump_at).getTime() : undefined })),
+      landAt: q.parachute && q.land_at ? new Date(q.land_at).getTime() : undefined, jumpAt: q.jump_at ? new Date(q.jump_at).getTime() : undefined };
+    }),
     plane: s.arena.phase === 'play' ? s.arena.overlay?.plane || null : null,
     pickups: s.pickups || [], lock: s.arena.overlay?.lock || [],
     zone, red, airdrops: (s.airdrops || []).map((a: any, i: number) => ({ key: `${a.location}-${i}`, location: a.location, tier: a.tier })),

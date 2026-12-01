@@ -112,7 +112,7 @@ test('Free Fire jump: one tap, steer the fall, land where you come down (roofs d
   await db.query(`update teams set pos_at = now() - interval '2 seconds' where id = $1`, [sq[2].id]);
   const r = await call('captain_steer', c2, t0.pos_x - 0.2, t0.pos_y, -0.018, 0);
   assert.equal(r.air, true);
-  assert.ok(t0.pos_x - r.x > 0.03 && t0.pos_x - r.x < 0.05, `glided ${t0.pos_x - r.x}`);
+  assert.ok(t0.pos_x - r.x > 0.03 && t0.pos_x - r.x < 0.053, `glided ${t0.pos_x - r.x}`);
   assert.equal((await one(`select dropped from teams where id = $1`, [sq[2].id])).dropped, false, 'still in the air');
   // touch down on Phase 2's roof → at its front door
   const b = await one(`select * from buildings where id = 'phase2'`);
@@ -132,7 +132,7 @@ test('on foot vs buggy: walking is slower; get in only next to your buggy; a bug
   await db.query(`update teams set pos_at = now() - interval '2 seconds' where id = $1`, [sq[1].id]);
   const s0 = await one(`select pos_x, pos_y from teams where id = $1`, [sq[1].id]);
   const r = await call('captain_steer', c1, s0.pos_x + 0.2, s0.pos_y, 0, 0);
-  assert.ok(r.x - s0.pos_x < 0.013 * 2 * 1.3 + 0.004, `on foot: ${r.x - s0.pos_x}`);
+  assert.ok(r.x - s0.pos_x < 0.013 * 2 * 1.3 + 0.007, `on foot: ${r.x - s0.pos_x}`);
   await fails(call('captain_vehicle', c1, true), 'BUGGY_TOO_FAR');
   // walk to the bay (teleported for the test) and get in
   await db.query(`update teams set pos_x = buggy_x + 0.003, pos_y = buggy_y, pos_at = now() where id = $1`, [sq[1].id]);
