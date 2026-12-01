@@ -147,8 +147,8 @@ export async function entryPass(m: Mem, photo: string): Promise<string> {
   g.strokeStyle = col; g.lineWidth = 4; rr(g, W - 316, 122, 280, 210, 16); g.stroke();
   g.fillStyle = '#142033'; g.font = F(800, 22); g.textAlign = 'center'; g.fillText(fit(g, `SQUAD ${String(m.team.number).padStart(2, '0')} · ${m.team.name}`, 280), W - 176, 364); g.textAlign = 'left';
   // route
-  g.fillStyle = '#142033'; g.font = F(900, 84); g.fillText('MAA', 36, 196); g.fillText(O.code, 470, 196);
-  g.font = F(600, 22); g.fillStyle = '#5b6b80'; g.fillText('Chennai', 40, 228); g.fillText(fit(g, O.place, 380), 474, 228);
+  g.fillStyle = '#142033'; g.font = F(900, 84); g.fillText(O.airportCode, 36, 196); g.fillText(O.code, 470, 196);
+  g.font = F(600, 22); g.fillStyle = '#5b6b80'; g.fillText(O.airportCity, 40, 228); g.fillText(fit(g, O.place, 380), 474, 228);
   g.font = F(700, 48); g.fillStyle = '#1e8fd6'; g.fillText('✈', 330, 184);
   g.strokeStyle = '#c3ccd8'; g.lineWidth = 3; g.setLineDash([4, 10]); g.beginPath(); g.moveTo(236, 168); g.lineTo(318, 168); g.moveTo(392, 168); g.lineTo(458, 168); g.stroke(); g.setLineDash([]);
   // the cells: 4 columns of 205 px

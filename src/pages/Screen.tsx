@@ -276,6 +276,7 @@ function PlayScreen({ s, map }: { s: any; map: MapData }) {
 function FinaleScreen({ s, map }: { s: any; map: MapData }) {
   useNow(250);
   const stage = s.arena.finale_stage || 'A';
+  // Coimbatore: the squads ride the lift to Floor 5 of Tower D and the finale plays in the Hexaware Arena backdrop
   const cbe = s.campus === 'coimbatore';
   const [lift, setLift] = useState(cbe);
   if (stage === 'D' && s.recap) return <FinalLockdown s={s} />;
@@ -328,7 +329,7 @@ function FinalLockdown({ s }: { s: any }) {
     <div className="screen-full" style={{ background: 'radial-gradient(circle, rgba(70,0,12,0.65), #000)' }}>
       <div className="up glitch" style={{ fontSize: 26, color: 'var(--red)' }}>🚨 Campus lockdown 🚨</div>
       {step >= 1 && <div className="mega" style={{ color: 'var(--red)' }}>Every door on campus just shut</div>}
-      {step >= 2 && <div style={{ fontSize: 'clamp(18px,2.2vw,32px)', maxWidth: '70vw' }}>Only Hexavarsity is still open. Training Room 14, on its top floor, is the last room standing.</div>}
+      {step >= 2 && <div style={{ fontSize: 'clamp(18px,2.2vw,32px)', maxWidth: '70vw' }}>Only {opsOf(s.campus).finalBuilding} is still open. {s.campus === 'coimbatore' ? 'The Hexaware Arena on Floor 5' : 'Training Room 14, on its top floor,'} is the last room standing.</div>}
       {step >= 3 && (
         <div className="row wrap" style={{ gap: 14, justifyContent: 'center', fontSize: 22 }}>
           <span className="chip bad" style={{ fontSize: 20, padding: '10px 16px' }}>{r.sealed} areas sealed</span>

@@ -1,4 +1,4 @@
-// Operation Coimbatore finale: a fictional Hexaware arena on the 5th floor of Tower D (not the real office).
+// Operation Coimbatore finale: a fictional Hexaware arena on Floor 5 of Tower D (not the real office).
 // Panoramic windows onto the Coimbatore skyline and the Western Ghats, light strips, digital squad panels.
 // Used as the projector's finale backdrop and as a banner on phones; plus the lift-door transition into it.
 import { ReactNode, useEffect, useMemo, useState } from 'react';
@@ -35,7 +35,7 @@ export function ArenaFive({ children, squads = [] }: { children: ReactNode; squa
     <div className="arena5">
       <div className="a5-window"><Skyline /><div className="a5-mullions" /></div>
       <div className="a5-ceiling" aria-hidden />
-      <div className="a5-brand"><b>HEXAWARE</b><span>Tower D · Level 5 · Championship Arena</span></div>
+      <div className="a5-brand"><b>HEXAWARE</b><span>Tower D · Floor 5 · Hexaware Arena</span></div>
       {squads.length > 0 && (
         <div className="a5-panels" aria-label="Squad panels">
           {squads.slice(0, 8).map((q, i) => <div key={q.number} className="a5-panel"><em>{i + 1}</em><b>#{q.number} {q.name}</b>{q.points !== undefined && <span>{q.points}</span>}</div>)}
@@ -46,7 +46,7 @@ export function ArenaFive({ children, squads = [] }: { children: ReactNode; squa
   );
 }
 
-/** Lift doors closing on the city map and opening on the 5th floor (plays once per mount). */
+/** Lift doors closing on the campus and opening on Floor 5 (plays once per mount). */
 export function TowerDTransition({ onDone }: { onDone?: () => void }) {
   const [step, setStep] = useState(0);
   useEffect(() => {
@@ -58,7 +58,7 @@ export function TowerDTransition({ onDone }: { onDone?: () => void }) {
       <div className="a5-door l" /><div className="a5-door r" />
       <div className="a5-lift-text">
         <small>India Land Tech Park</small>
-        <b>{step < 2 ? 'Entering Tower D' : 'Level 5'}</b>
+        <b>{step < 2 ? 'Entering Tower D' : 'Floor 5'}</b>
         <span className="a5-floor">{step < 2 ? 'G' : step < 3 ? '▲ 1 · 2 · 3 · 4' : '5'}</span>
       </div>
     </div>
@@ -70,7 +70,7 @@ export function ArenaFiveBanner({ stage, name, text }: { stage: string; name: st
   return (
     <div className="panel a5-banner">
       <div className="a5-banner-sky"><Skyline /></div>
-      <div className="kind-tag">Tower D · 5th floor championship arena</div>
+      <div className="kind-tag">Tower D · Floor 5 · Hexaware Arena</div>
       <h3 style={{ fontSize: 22, margin: '4px 0' }}>Stage {stage}: {name}</h3>
       <div className="muted" style={{ fontSize: 13 }}>{text}</div>
     </div>

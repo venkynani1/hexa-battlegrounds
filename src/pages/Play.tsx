@@ -198,7 +198,7 @@ function useGameEffects(s: any, map: MapData | null) {
       if (s.arena.phase === 'shuttle') sfx.shuttle();
       if (s.arena.phase === 'roles') { sfx.gate(); buzz([80, 60, 80]); }
       if (s.arena.phase === 'play') sfx.go();
-      if (s.arena.phase === 'finale') { sfx.reveal(); toast('FINALE — Training Room 14', 'warn'); }
+      if (s.arena.phase === 'finale') { sfx.reveal(); toast(`FINALE — ${opsOf(s.campus).final}`, 'warn'); }
     }
     const pm = p.arena.overlay?.match?.phase; const sm = s.arena.overlay?.match?.phase;
     if (sm !== undefined && pm !== undefined && sm !== pm && sm < 5) { sfx.reveal(); buzz([120, 60, 120]); toast(`▶ PHASE ${sm}: ${MATCH_PHASES[sm]?.name.toUpperCase()}`, 'warn'); }
@@ -225,7 +225,7 @@ function useGameEffects(s: any, map: MapData | null) {
       if (!before && !l.sealed) { sfx.siren(); buzz([200, 100, 200]); toast(`🚨 LOCKDOWN: ${l.n}${l.l !== null ? ` floor ${l.l === 0 ? 'G' : l.l}` : ''} seals soon`, 'bad'); }
       else if (before && !before.sealed && l.sealed) { sfx.slam(); toast(`🔒 ${l.n}${l.l !== null ? ` floor ${l.l === 0 ? 'G' : l.l}` : ''} sealed`, 'bad'); }
     }
-    if ((s.story?.length || 0) > (p.story?.length || 0) && s.story[0]?.title === 'Final lockdown') { sfx.slam(); toast('🔒 FINAL LOCKDOWN — only Hexavarsity is open', 'warn'); }
+    if ((s.story?.length || 0) > (p.story?.length || 0) && s.story[0]?.title === 'Final lockdown') { sfx.slam(); toast(`🔒 FINAL LOCKDOWN — only ${opsOf(s.campus).finalBuilding} is open`, 'warn'); }
     if (s.team.state === 'traveling' && p.team.state !== 'traveling') sfx.tap();
     if (p.team.state === 'traveling' && s.team.state === 'idle') sfx.gate();
     const newMsg = (s.comms?.messages?.length || 0) > (p.comms?.messages?.length || 0) && !s.comms.messages.at(-1)?.mine;
@@ -373,7 +373,7 @@ function FinaleBanner({ s }: { s: any }) {
   if (s.campus === 'coimbatore') return <ArenaFiveBanner stage={s.arena.finale_stage || 'A'} name={st.name} text={st.text} />;
   return (
     <div className="panel warn">
-      <div className="kind-tag">Final battleground · Training Room 14</div>
+      <div className="kind-tag">Final battleground · {opsOf(s.campus).final}</div>
       <div className="row between"><h3 style={{ fontSize: 22 }}>Stage {s.arena.finale_stage}: {st.name}</h3></div>
       <div className="muted" style={{ fontSize: 13 }}>{st.text}</div>
     </div>
@@ -399,7 +399,7 @@ function MissionTab({ s, token, map, refresh, goMap, goComms }: { s: any; token:
         <Idle s={s} token={token} map={map} refresh={refresh} goMap={goMap} goComms={goComms} />
       )}
       {!s.mission && !s.battle && s.arena.phase === 'finale' && (
-        <div className="panel center"><div className="kind-tag">Standby</div><p>All squads are in Training Room 14. The next synchronized challenge starts when the host launches it.</p></div>
+        <div className="panel center"><div className="kind-tag">Standby</div><p>All squads are in {opsOf(s.campus).final}. The next synchronized challenge starts when the host launches it.</p></div>
       )}
       {!isCaptain && !s.mission && !s.battle && s.arena.phase === 'play' && (
         <div className="panel"><div className="panel-title">Your job</div><p style={{ margin: 0 }} className="muted">{ROLES[s.me.role as Role]?.blurb} Your clue appears here when a mission starts. Your captain picks where to go.</p></div>
@@ -687,7 +687,7 @@ function SquadTab({ s, token, map, refresh }: { s: any; token: string; map: MapD
 
       {market && (
         <div className="panel good">
-          <div className="panel-title">{loc!.tags.includes('market') ? 'Hexadine supply market' : 'Hexacafe intel market'}</div>
+          <div className="panel-title">{loc!.tags.includes('market') ? opsOf(s.campus).market : opsOf(s.campus).cafe}</div>
           <div className="list">
             {items.filter((it) => it.price > 0 && (loc!.tags.includes('market') || ['intel', 'stealth', 'airdrop'].includes(it.kind))).map((it) => (
               <div key={it.id} className="list-item">

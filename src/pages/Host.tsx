@@ -1,6 +1,7 @@
 import { ONLINE } from '../lib/edition';
 import { nudgeArena } from '../lib/nudge';
 import { opsOf } from '../lib/campus';
+import { baseId } from '../lib/layout';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HostHelpDesk } from '../components/HelpDesk';
@@ -71,7 +72,7 @@ function HostLogin({ onLogin }: { onLogin: (t: string) => void }) {
                   <span aria-hidden>🏙</span><b>Operation Siruseri</b><small>Chennai · the Hexaware Siruseri campus, walk-in buildings, Training Room 14 finale.</small>
                 </button>
                 <button type="button" role="radio" aria-checked={campus === 'coimbatore'} className={campus === 'coimbatore' ? 'on' : ''} onClick={() => { setCampus('coimbatore'); if (name.includes('Operation')) setName('Hexaware Battlegrounds × Operation Coimbatore'); }}>
-                  <span aria-hidden>⛰</span><b>Operation Coimbatore</b><small>3 km around India Land Tech Park: real streets and buildings, 68 places, finale on Tower D's 5th floor.</small>
+                  <span aria-hidden>⛰</span><b>Operation Coimbatore</b><small>Coimbatore · India Land Tech Park: the same campus layout with Coimbatore names, finale on Floor 5 of Tower D.</small>
                 </button>
               </div>
               <a className="muted" style={{ fontSize: 13 }} href={`/preview/${campus}`} target="_blank" rel="noreferrer">Preview the {opsOf(campus).short} map ↗</a>
@@ -206,7 +207,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
         {section === 'squads' && <Squads d={d} teams={teams} arenas={arenas} cmd={cmd} token={token} map={map} />}
         {section === 'map' && map && <MapControl d={d} arenas={arenas} selArena={selArena} setArena={setArena} cmd={cmd} map={map} reloadMap={() => setMapKey((k) => k + 1)} />}
         {section === 'missions' && <Missions token={token} />}
-        {section === 'production' && <Production arena={arena === 'all' ? null : arena} cmd={cmd} />}
+        {section === 'production' && <Production arena={arena === 'all' ? null : arena} cmd={cmd} map={map} campus={d.campus} />}
         {section === 'finale' && <Finale d={d} arenas={arenas} arena={arena} cmd={cmd} />}
         {section === 'links' && (squadCodes(d) ? <OnlinePanel d={d} token={token} /> : <Links d={d} token={token} refresh={live.refresh} cmd={cmd} />)}
         {section === 'help' && <HostHelpDesk token={token} />}
@@ -340,8 +341,8 @@ function ArenaCard({ a, d, cmd }: { a: any; d: any; cmd: Cmd }) {
       <div className="row wrap" style={{ marginTop: 12 }}>
         {(a.phase === 'lobby' || a.phase === 'boarding') && <button className="btn sm" onClick={() => cmd(a.id, 'open_boarding')}>{a.phase === 'lobby' ? 'Open boarding & assign buses' : 'Rebalance buses'}</button>}
         {a.phase === 'boarding' && <button className="btn sm primary" onClick={() => cmd(a.id, 'drive')}>🚌 DRIVE</button>}
-        {(a.phase === 'shuttle' || a.phase === 'roles') && <button className="btn sm" onClick={() => cmd(a.id, 'finalize_roles')}>{a.phase === 'shuttle' ? 'Skip to Gate 1' : 'Finalize roles now'}</button>}
-        {a.phase === 'play' && <button className="btn sm danger" onClick={() => confirm(`Begin the finale on ${a.name}? Active missions are cancelled without penalty.`) && cmd(a.id, 'begin_finale')}>Begin finale (TR14)</button>}
+        {(a.phase === 'shuttle' || a.phase === 'roles') && <button className="btn sm" onClick={() => cmd(a.id, 'finalize_roles')}>{a.phase === 'shuttle' ? 'Skip the flight' : 'Finalize roles now'}</button>}
+        {a.phase === 'play' && <button className="btn sm danger" onClick={() => confirm(`Begin the finale on ${a.name}? Active missions are cancelled without penalty.`) && cmd(a.id, 'begin_finale')}>Begin finale ({opsOf(d.campus).finalShort})</button>}
         {a.paused ? <button className="btn sm primary" onClick={() => cmd(a.id, 'resume')}>▶ Resume</button> : <button className="btn sm" onClick={() => cmd(a.id, 'pause')}>⏸ Pause</button>}
         <button className="btn sm ghost" onClick={() => window.open(`/screen/${a.spectator_token}`, '_blank')}>Open projector</button>
         <button className="btn sm ghost" title="Rehearsal helper: wipes gameplay on this map, keeps squads and players"
@@ -510,13 +511,13 @@ function MapControl({ d, arenas, selArena, setArena, cmd, map, reloadMap }: { d:
             <span className="muted">Set stage</span>
             {[0, 1, 2, 3, 4, 5].map((n) => <button key={n} className={`btn xs ${n === a.zone_stage ? 'primary' : 'ghost'}`} onClick={() => cmd(a.id, 'zone_set', { stage: n })}>{n}</button>)}
           </div>
-          <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>The safe zone is a shrinking circle (same circles on every map) that always ends on TR14. Squads outside lose {d.event.settings.zone_tick_damage ?? 4} HP every {d.event.settings.zone_tick_seconds ?? 6} s until they run back inside — nobody is teleported.</p>
+          <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>The safe zone is a shrinking circle (same circles on every map) that always ends on {opsOf(d.campus).final}. Squads outside lose {d.event.settings.zone_tick_damage ?? 4} HP every {d.event.settings.zone_tick_seconds ?? 6} s until they run back inside — nobody is teleported.</p>
         </div>
         <div className="panel danger">
           <div className="panel-title">Red zone · {a.name}</div>
           {a.red_at
             ? <p style={{ marginTop: 0 }}><b style={{ color: 'var(--red)' }}>Strike in <Countdown to={a.red_at} /></b> — squads inside the red circle lose {d.event.settings.red_damage ?? 30} HP.</p>
-            : <p style={{ marginTop: 0 }} className="muted">Call a bombardment: phones get a {d.event.settings.red_warning ?? 20}-second warning, then squads still inside the red circle lose {d.event.settings.red_damage ?? 30} HP. Never lands on TR14.</p>}
+            : <p style={{ marginTop: 0 }} className="muted">Call a bombardment: phones get a {d.event.settings.red_warning ?? 20}-second warning, then squads still inside the red circle lose {d.event.settings.red_damage ?? 30} HP. Never lands on {opsOf(d.campus).final}.</p>}
           <div className="row wrap">
             <button className="btn sm danger" disabled={a.phase !== 'play' || !!a.red_at} onClick={() => cmd(a.id, 'red_zone', {})}>💥 Random red zone</button>
             <button className="btn sm danger" disabled={a.phase !== 'play' || !!a.red_at || !selLoc} onClick={() => selLoc && cmd(a.id, 'red_zone', { x: selLoc.x, y: selLoc.y })}>💥 On {selLoc ? selLoc.name.split('(')[0] : 'selected location'}</button>
@@ -668,15 +669,15 @@ function Missions({ token }: { token: string }) {
 }
 
 // ── Production / suspense ───────────────────────────────────────────────
-const LOCK_BUILDINGS: [string, string, number][] = [
-  ['eb1', 'EB1', 4], ['rtb', 'Ratan Tata Building', 5], ['datacenter', 'Data Center', 1], ['eb3', 'EB3', 4], ['eb2', 'EB2', 4],
-  ['phase2', 'Phase 2 Tower', 5], ['gym', 'Fitness Center', 2], ['foodcourt', 'Food Court', 1], ['security', 'Security HQ', 1],
-];
-function Production({ arena, cmd }: { arena: string | null; cmd: Cmd }) {
+function Production({ arena, cmd, map, campus }: { arena: string | null; cmd: Cmd; map: MapData | null; campus?: string | null }) {
+  // every building of this event's map except the one that hosts the finale (it never seals)
+  const finalB = map?.locations.find((l) => baseId(l.id) === 'tr14')?.building;
+  const LOCK_BUILDINGS: [string, string, number][] = (map?.buildings || []).filter((b) => b.id !== finalB).map((b) => [b.id, b.name, b.floors]);
   const [text, setText] = useState('');
   const [tone, setTone] = useState('warn');
   const [cd, setCd] = useState({ seconds: 10, label: 'Next stage begins in' });
-  const [lb, setLb] = useState({ building: 'eb1', level: '' as string | number });
+  const [lb0, setLb] = useState({ building: '', level: '' as string | number });
+  const lb = { ...lb0, building: LOCK_BUILDINGS.some((b) => b[0] === lb0.building) ? lb0.building : LOCK_BUILDINGS[0]?.[0] || '' };
   const target = arena ? 'this map' : 'ALL maps';
   return (
     <div className="grid2">
@@ -700,7 +701,7 @@ function Production({ arena, cmd }: { arena: string | null; cmd: Cmd }) {
       </div>
       <div className="panel col danger">
         <div className="panel-title">Collapsing Campus · lockdowns on {target}</div>
-        <p className="muted" style={{ fontSize: 12, margin: 0 }}>From phase 1 an alarm sounds on a timetable (setting <b>lock_interval</b>), farthest buildings first, top floors before whole buildings. Each alarm gives squads <b>lock_warning</b> seconds to get out and opens a vault inside. Squads caught inside lose <b>lock_damage</b> HP and are thrown out. Hexavarsity never seals.</p>
+        <p className="muted" style={{ fontSize: 12, margin: 0 }}>From phase 1 an alarm sounds on a timetable (setting <b>lock_interval</b>), farthest buildings first, top floors before whole buildings. Each alarm gives squads <b>lock_warning</b> seconds to get out and opens a vault inside. Squads caught inside lose <b>lock_damage</b> HP and are thrown out. {opsOf(campus).finalBuilding} never seals.</p>
         <button className="btn danger" onClick={() => cmd(arena, 'lock_next')}>🚨 Sound the next alarm now</button>
         <div className="row wrap">
           <select className="input" style={{ width: 200 }} value={lb.building} onChange={(e) => setLb({ building: e.target.value, level: '' })}>

@@ -148,10 +148,10 @@ function FlightCanvas({ progress, campus }: { progress: () => number; campus?: s
     });
     return () => { alive = false; cancelAnimationFrame(raf); stage?.dispose(); };
   }, []);
-  return failed ? <div className="flight-fallback" aria-hidden>✈</div> : <canvas ref={ref} className="flight-canvas" aria-label={`The plane taking off from Chennai and flying to ${opsOf(campus).place}`} />;
+  return failed ? <div className="flight-fallback" aria-hidden>✈</div> : <canvas ref={ref} className="flight-canvas" aria-label={`The plane taking off from ${opsOf(campus).airportCity} and flying to ${opsOf(campus).place}`} />;
 }
 
-/** A small route map: MAA → OMR → Siruseri (or MAA → west over Salem → Coimbatore), with the plane on it. */
+/** A small route map: MAA → OMR → Siruseri, or CJB (Peelamedu) → Avinashi Road → India Land Tech Park, with the plane on it. */
 function Route({ p, campus }: { p: number; campus?: string }) {
   const cbe = campus === 'coimbatore';
   const pts = cbe ? [[262, 60], [190, 84], [110, 118], [40, 150]] : [[30, 40], [120, 70], [210, 120], [262, 176]];
@@ -166,9 +166,9 @@ function Route({ p, campus }: { p: number; campus?: string }) {
       {cbe ? <path d="M0 200 L0 60 C 30 70, 22 110, 48 120 C 20 150, 60 170, 30 200Z" fill="#1f4d2a" opacity="0.9" /> : <path d="M190 0 C 230 60, 250 120, 300 160 V0Z" fill="#1d5f8c" opacity="0.8" />}
       {cbe && <path d="M280 0 C 290 60, 300 90, 300 120 V0Z" fill="#1d5f8c" opacity="0.8" />}
       <polyline points={pts.map((q) => q.join(',')).join(' ')} fill="none" stroke="#8fb3d1" strokeWidth="2" strokeDasharray="5 5" />
-      <circle cx={pts[0][0]} cy={pts[0][1]} r="6" fill="#ffc23d" /><text x={cbe ? 198 : 40} y={cbe ? 48 : 34} fill="#fff" fontSize="12" fontWeight="700">MAA Chennai</text>
-      <circle cx={pts[3][0]} cy={pts[3][1]} r="7" fill="#2ee6ff" /><text x={cbe ? 22 : 178} y={cbe ? 172 : 194} fill="#fff" fontSize="12" fontWeight="700">{cbe ? 'CJB Coimbatore · Tower D' : 'Hexaware Siruseri'}</text>
-      <text x={cbe ? 118 : 128} y={cbe ? 98 : 100} fill="#8fb3d1" fontSize="10">{cbe ? 'Salem · Erode' : 'OMR · IT corridor'}</text>
+      <circle cx={pts[0][0]} cy={pts[0][1]} r="6" fill="#ffc23d" /><text x={cbe ? 198 : 40} y={cbe ? 48 : 34} fill="#fff" fontSize="12" fontWeight="700">{cbe ? 'CJB Coimbatore' : 'MAA Chennai'}</text>
+      <circle cx={pts[3][0]} cy={pts[3][1]} r="7" fill="#2ee6ff" /><text x={cbe ? 22 : 178} y={cbe ? 172 : 194} fill="#fff" fontSize="12" fontWeight="700">{cbe ? 'India Land · Tower D' : 'Hexaware Siruseri'}</text>
+      <text x={cbe ? 118 : 128} y={cbe ? 98 : 100} fill="#8fb3d1" fontSize="10">{opsOf(campus).route}</text>
       {cbe && <text x="8" y="80" fill="#9fd29a" fontSize="9">Western Ghats</text>}
       <text x={x} y={y + 5} fontSize="16" textAnchor="middle" transform={`rotate(${cbe ? 200 : 35} ${x} ${y})`}>✈</text>
     </svg>
@@ -196,7 +196,7 @@ export function BoardingPass({ s }: { s: any }) {
       </div>
       <div className="bp-photo"><SquadPicture team={s.team} v={s.photo?.has ? s.photo.v : 0} /><span>SQUAD {String(s.team.number).padStart(2, '0')} · {s.team.name}</span></div>
       <div className="bp-route">
-        <div><b>MAA</b><small>Chennai</small></div>
+        <div><b>{opsOf(s.campus).airportCode}</b><small>{opsOf(s.campus).airportCity}</small></div>
         <span className="bp-plane" aria-hidden>✈</span>
         <div><b>{opsOf(s.campus).code}</b><small>{opsOf(s.campus).short}</small></div>
       </div>
@@ -264,11 +264,11 @@ export function Cabin({ s }: { s: any }) {
   const p = prog();
   const left = Math.max(0, Math.ceil((t1 - serverTime()) / 1000));
   const O = opsOf(s.campus);
-  const phase = p < 0.1 ? 'Take-off roll' : p < 0.13 ? 'Rotate' : p < 0.19 ? 'Airborne · gear up' : p < 0.32 ? 'Climbing out of Chennai' : p < 0.8 ? O.cruise : O.approach;
+  const phase = p < 0.1 ? 'Take-off roll' : p < 0.13 ? 'Rotate' : p < 0.19 ? 'Airborne · gear up' : p < 0.32 ? O.climb : p < 0.8 ? O.cruise : O.approach;
   const role = s.me.role as Role | null;
   return (
     <div className="cabin">
-      {s.arena.phase === 'shuttle' && <TakeoffVideo t0={t0} label={`HX 26${s.arena.number || 1} · MAA → ${O.code}`} skippable />}
+      {s.arena.phase === 'shuttle' && <TakeoffVideo t0={t0} label={`HX 26${s.arena.number || 1} · ${O.airportCode} → ${O.code}`} skippable />}
       <FlightCanvas progress={prog} campus={s.campus} />
       <div className="cabin-hud">
         <div className="ch-top"><span className="mono">HX 26{s.arena.number || 1}</span><b>{phase}</b><span className="mono">ETA {left}s</span></div>
@@ -315,14 +315,14 @@ export function FlightScreen({ s }: { s: any }) {
   const prog = () => Math.max(0, Math.min(1, (serverTime() - t0) / Math.max(1, t1 - t0)));
   const p = prog();
   const O = opsOf(s.campus);
-  const phase = s.arena.phase === 'roles' ? `Over ${O.short} — doors opening` : p < 0.1 ? 'Take-off roll' : p < 0.13 ? 'Rotate' : p < 0.19 ? 'Airborne · gear up' : p < 0.32 ? 'Climbing out of Chennai' : p < 0.8 ? O.cruise : O.approach;
+  const phase = s.arena.phase === 'roles' ? `Over ${O.short} — doors opening` : p < 0.1 ? 'Take-off roll' : p < 0.13 ? 'Rotate' : p < 0.19 ? 'Airborne · gear up' : p < 0.32 ? O.climb : p < 0.8 ? O.cruise : O.approach;
   const seated = (s.squads || []).filter((q: any) => q.ready);
   return (
     <div className="flight-screen">
-      {s.arena.phase === 'shuttle' && <TakeoffVideo t0={t0} label={`HX 26${s.arena.number || 1} · MAA → ${O.code}`} />}
+      {s.arena.phase === 'shuttle' && <TakeoffVideo t0={t0} label={`HX 26${s.arena.number || 1} · ${O.airportCode} → ${O.code}`} />}
       <FlightCanvas progress={s.arena.phase === 'roles' ? () => 0.96 : prog} campus={s.campus} />
       <div className="fs-hud">
-        <div className="fs-title"><span className="mono">HX 26{s.arena.number || 1} · MAA → {O.code}</span><b>{phase}</b></div>
+        <div className="fs-title"><span className="mono">HX 26{s.arena.number || 1} · {O.airportCode} → {O.code}</span><b>{phase}</b></div>
         <div className="fs-squads">{seated.map((q: any) => <span key={q.number}>#{q.number} {q.name}</span>)}</div>
       </div>
     </div>
@@ -338,7 +338,7 @@ export function GateScreen({ s }: { s: any }) {
       <BoardingBeat s={s} colors={colors} />
       <div className="gs-hud">
         <div className="gs-top">
-          <span className="mono">Chennai International Airport · Gate {s.arena.number || 1} · {s.arena.name}</span>
+          <span className="mono">{opsOf(s.campus).airport} · Gate {s.arena.number || 1} · {s.arena.name}</span>
           <b>Now boarding</b>
           <span className="mono">Flight HX 26{s.arena.number || 1} to {opsOf(s.campus).place}</span>
         </div>

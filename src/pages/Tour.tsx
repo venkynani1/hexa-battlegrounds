@@ -27,7 +27,7 @@ const CHAPTERS: Ch[] = [
   { id: 'pass', title: 'Start, and every player gets a boarding pass', sec: 24, phase: 'boarding',
     say: 'The host presses Start. That is the last thing the host has to do. Every player gets a boarding pass with their squad photo, flight and seat.' },
   { id: 'flight', title: 'Take-off', sec: 34, phase: 'shuttle',
-    say: 'All squads board the same plane. The projector flies it from Chennai airport to the campus while roles are dealt: captain, scout, decoder and intel.' },
+    say: 'All squads board the same plane. The projector flies it from the airport to the campus while roles are dealt: captain, scout, decoder and intel.' },
   { id: 'play', title: 'Drop into the 3D battleground', sec: 40, phase: 'play',
     say: 'Squads jump, glide in and land on the real campus. The projector follows the action in 3D while the captain drives, loots crates and fights for territory.' },
   { id: 'solve', title: 'Solving challenges together', sec: 30,
