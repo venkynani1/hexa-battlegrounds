@@ -1856,7 +1856,8 @@ export class WorldScene {
       const foot = !!d.foot || !!d.chute || !!indoor;
       // one-shot effects on state changes the server already made
       if (o.wasChute && !d.chute) { o.landT = performance.now(); if (o.avatar.visible || foot) { this.vfx.landing(o.car.position); if (d.me) this.kick(0.45); } }
-      if (d.me && d.hp != null) { if (this.myHp != null && d.hp < this.myHp) this.kick(Math.min(0.25, (this.myHp - d.hp) / 80)); // zone and red-zone damage (shots add their own) this.myHp = d.hp; }
+      // zone and red-zone damage shake the picture a little (shots add their own)
+      if (d.me && d.hp != null) { if (this.myHp != null && d.hp < this.myHp) this.kick(Math.min(0.25, (this.myHp - d.hp) / 80)); this.myHp = d.hp; }
       if (o.wasDown !== undefined && o.wasDown !== !!d.down) this.vfx.pulse(o.car.position.clone().setY(o.car.position.y + 1), d.down ? 0xff4d5e : 0x2ee6ff);
       if (o.wasChute && !d.chute && o.avatar.visible) this.onEvent?.('landed', o.car.position.clone());
       if (o.wasFree && d.chute && !freefall) { // the canopy just opened

@@ -24,8 +24,8 @@ const crosses = (a, b, r, pad = -0.0005) => {
   return t0 + 1e-9 < t1;
 };
 const pts = (flat) => Array.from({ length: flat.length / 2 }, (_, i) => [flat[2 * i], flat[2 * i + 1]]);
-const place = async (x, y, extra = '') => db.query(`update teams set dropped = true, jump_at = null, land_at = null, state = 'idle', level = 0, bldg = null, travel_to = null,
-  pos_x = $2, pos_y = $3, pos_at = now() - interval '1 second', vel_x = 0, vel_y = 0, vehicle = 'none', hp = 100 ${extra} where id = $1`, [team, x, y]);
+const place = async (x, y, veh = 'none') => db.query(`update teams set dropped = true, jump_at = null, land_at = null, state = 'idle', level = 0, bldg = null, travel_to = null,
+  pos_x = $2::float8, pos_y = $3::float8, pos_at = now() - interval '1 second', vel_x = 0, vel_y = 0, vehicle = $4, buggy_x = $2::float8, buggy_y = $3::float8, hp = 100 where id = $1`, [team, x, y, veh]);
 
 before(async () => {
   db = new PGlite();
@@ -119,7 +119,7 @@ test('on foot a wall is crossed only at the door', async () => {
 
 test('a buggy sent to a place indoors is parked at the entrance when it arrives', async () => {
   const dest = await one(`select l.id, b.door_x, b.y1 from locations l join buildings b on b.id = l.building where l.level = 0 and l.kind = 'building' and l.enabled order by l.id limit 1`);
-  await place(0.47, 0.8, `, vehicle = 'in', buggy_x = 0.47, buggy_y = 0.8`);
+  await place(0.47, 0.8, 'in');
   await call('captain_move', cap, dest.id);
   await db.query(`update teams set travel_arrive_at = now() - interval '1 second' where id = $1`, [team]);
   await db.query('select _tick($1, true)', [arena]);
