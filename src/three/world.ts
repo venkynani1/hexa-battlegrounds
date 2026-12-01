@@ -114,7 +114,9 @@ function labelSprite(text: string, color = '#ffffff', bg = 'rgba(10,16,28,0.72)'
     g.translate(x, y + 2); g.font = font; g.fillStyle = bg;
     const r = 14;
     g.beginPath(); g.moveTo(r, 0); g.arcTo(w, 0, w, 64, r); g.arcTo(w, 64, 0, 64, r); g.arcTo(0, 64, 0, 0, r); g.arcTo(0, 0, w, 0, r); g.fill();
-    g.fillStyle = color; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(text, w / 2, 34);
+    g.fillStyle = color; g.textBaseline = 'middle'; g.textAlign = 'center';
+    if (bg === 'rgba(0,0,0,0)') { g.lineWidth = 9; g.strokeStyle = 'rgba(8,12,20,0.9)'; g.lineJoin = 'round'; g.strokeText(text, w / 2, 34); } // floating numbers read on any background
+    g.fillText(text, w / 2, 34);
   });
   const tex = slot.page.tex.clone(); // shares the page's image source: one upload for every label
   tex.repeat.set(w / ATLAS_W, 64 / ATLAS_H);
@@ -504,7 +506,7 @@ export class WorldScene {
   private routeTo: THREE.Vector3 | null = null;
   private routePts: THREE.Vector3[] | null = null;
   private routeSegs: THREE.Mesh[] = [];
-  private floaters: { sp: THREE.Sprite; t0: number }[] = [];
+  private floaters: { sp: THREE.Sprite; t0: number; s: THREE.Vector3 }[] = [];
   private trees: { p: THREE.Vector3; s: number; palm: boolean }[] = [];
   private treeMeshes: THREE.InstancedMesh[] = [];
   private treeHidden = '';
@@ -863,7 +865,7 @@ export class WorldScene {
           else { batch.add(P.cyl, M.concrete, [p.x, 0.5, p.z], 0, [2.4, 1, 2.4]); batch.add(P.cyl, M.hedge, [p.x, 1.2, p.z], 0, [2, 0.6, 2]); }
         }
         // flag poles
-        for (let i = 0; i < 3; i++) { batch.add(P.cyl6, M.metal, [c.x - 6 + i * 6, 6, c.z + f.r * S * 0.85], 0, [0.2, 12, 0.2]); }
+        for (let i = 0; i < 3; i++) { batch.add(P.cyl6, M.metal, [c.x - 6 + i * 6, 4, c.z + f.r * S * 0.85], 0, [0.16, 8, 0.16]); batch.add(P.box, [M.livery, M.white, M.livery][i] || M.white, [c.x - 6 + i * 6 + 1.1, 7.1, c.z + f.r * S * 0.85], 0, [2.2, 1.4, 0.05]); }
       } else if (f.kind === 'fountain') {
         const c = W(f.x, f.y); const r = f.r * S;
         batch.add(P.cyl, M.concrete, [c.x, 0.5, c.z], 0, [r * 2, 1, r * 2]);
@@ -1216,7 +1218,7 @@ export class WorldScene {
     const b = B.b; const g = new THREE.Group();
     const w = (b.x1 - b.x0) * S; const d = (b.y1 - b.y0) * S;
     const c = W((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
-    const slabM = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (gg) => { gg.fillStyle = '#d6d2c8'; gg.fillRect(0, 0, 128, 128); gg.strokeStyle = 'rgba(0,0,0,0.13)'; gg.lineWidth = 2; for (let i = 0; i <= 128; i += 64) { gg.beginPath(); gg.moveTo(i, 0); gg.lineTo(i, 128); gg.stroke(); gg.beginPath(); gg.moveTo(0, i); gg.lineTo(128, i); gg.stroke(); } }, [Math.round(w / 6), Math.round(d / 6)]), roughness: 0.55 });
+    const slabM = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (gg) => { gg.fillStyle = '#b9b4aa'; gg.fillRect(0, 0, 128, 128); gg.strokeStyle = 'rgba(0,0,0,0.13)'; gg.lineWidth = 2; for (let i = 0; i <= 128; i += 64) { gg.beginPath(); gg.moveTo(i, 0); gg.lineTo(i, 128); gg.stroke(); gg.beginPath(); gg.moveTo(0, i); gg.lineTo(128, i); gg.stroke(); } }, [Math.round(w / 6), Math.round(d / 6)]), roughness: 0.55 });
     const edgeM = new THREE.MeshStandardMaterial({ color: 0x8a939e, roughness: 0.7 });
     const pillarM = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 0.8 });
     const glassM = new THREE.MeshStandardMaterial({ color: 0x9ed4f5, transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false });
@@ -1228,7 +1230,7 @@ export class WorldScene {
       const fg = new THREE.Group(); const y = f * FLOOR_H;
       collectInto({ bldg: b.id, level: f, y });
       const bt = new Batch();
-      bt.add(box, slabM, [c.x, y + 0.15, c.z], 0, [w - 0.4, 0.3, d - 0.4]);
+      bt.add(box, slabM, [c.x, y - 0.15, c.z], 0, [w - 0.4, 0.3, d - 0.4]); // top of the slab = the floor the squad stands on
       // a clean edge band and a waist-high glass rail all round (you can see out, nothing blocks the view)
       for (const [px, pz, pw, pd] of [[0, -d / 2 + 0.3, w - 0.6, 0.2], [0, d / 2 - 0.3, w - 0.6, 0.2], [-w / 2 + 0.3, 0, 0.2, d - 0.6], [w / 2 - 0.3, 0, 0.2, d - 0.6]] as const) {
         bt.add(box, edgeM, [c.x + px, y + 0.4, c.z + pz], 0, [pw, 0.5, pd + 0.05]);
@@ -1242,7 +1244,7 @@ export class WorldScene {
         bt.add(box, pillarM, [px, y + 1.6, pz], 0, [0.8, 2.6, 0.8]);
       }
       // a few low cover walls (waist high) between the pillars
-      let seed = (b.id.length * 31 + f * 7) % 97;
+      let seed = (b.id.replace(/^cbt_/, '').length * 31 + f * 7) % 97; // same furniture on both campuses
       const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
       for (let k = 0; k < Math.min(4, Math.round((w * d) / 360)); k++) {
         const px = c.x - w / 2 + 3 + rnd() * (w - 6); const pz = c.z - d / 2 + 3 + rnd() * (d - 6);
@@ -1402,7 +1404,7 @@ export class WorldScene {
     const chute = makeChute(hex); chute.position.y = 1.4; chute.visible = false;
     car.add(veh, avatar, chute);
     const color = d.me ? 0x2ee6ff : d.ally ? 0x5dff9e : 0xff4d5e;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(3, 3.5, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 1.95, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.3;
     car.add(ring);
     const aimRing = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.6, 4), new THREE.MeshBasicMaterial({ color: 0xff2238, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
@@ -1458,11 +1460,12 @@ export class WorldScene {
     // feedback tiers: being hit is medium (large when knocked down); landing a crit or a knock-down on someone is felt too
     if (B.data.me) this.kick(o.ko ? 0.8 : o.crit ? 0.5 : 0.35);
     else if (o.ko) this.kick(0.25);
-    B.tiltV = (B.tiltV ?? 0) + (this.reduced ? 0 : 5.5); // flinch
+    B.tiltV = Math.min(6, (B.tiltV ?? 0) + (this.reduced ? 0 : 5.5)); // flinch (bounded: rapid fire never folds the body)
     if (o.dmg && this.mode === 'follow' && !B.data.me) {
-      const sp = labelSprite(o.ko ? 'KNOCKED' : `-${o.dmg}`, o.crit || o.ko ? '#ffd23d' : '#ffffff', 'rgba(0,0,0,0)', o.crit || o.ko ? 1.15 : 0.9, true);
-      sp.position.copy(b).add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 1.4, (Math.random() - 0.5) * 0.8));
-      this.scene.add(sp); this.floaters.push({ sp, t0: performance.now() });
+      const big = o.crit || o.ko ? 2.5 : 1.9;
+      const sp = labelSprite(o.ko ? 'KNOCKED' : `-${o.dmg}`, o.crit || o.ko ? '#ffd23d' : '#ffffff', 'rgba(0,0,0,0)', big, true);
+      sp.position.copy(b).add(new THREE.Vector3((Math.random() < 0.5 ? -1 : 1) * (0.7 + Math.random() * 0.4), 2.2, (Math.random() - 0.5) * 0.6));
+      this.scene.add(sp); this.floaters.push({ sp, t0: performance.now(), s: sp.scale.clone() });
     }
   }
   /** a shot between two other squads, already ruled on by the server (everyone sees the tracer and the result) */
@@ -2036,6 +2039,7 @@ export class WorldScene {
       const fl = this.floaters[i]; const u = (performance.now() - fl.t0) / 850;
       if (u >= 1) { this.scene.remove(fl.sp); fl.sp.material.map?.dispose(); fl.sp.material.dispose(); this.floaters.splice(i, 1); continue; }
       fl.sp.position.y += dt * 1.6; fl.sp.material.opacity = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
+      const pop = backOut(Math.min(1, u / 0.14)); fl.sp.scale.set(fl.s.x * pop, fl.s.y * pop, 1); // pops in
     }
     if (!this.reduced) this.zoneTime.value = t;
     if (this.zoneData?.shrink_until && now - this.zoneT > 120) { this.zoneT = now; this.drawZone(); }
@@ -2339,7 +2343,7 @@ export class WorldScene {
         if (p.distanceTo(b) > 40) return;
         const u = Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / l2));
         const dd = p.distanceTo(a.clone().addScaledVector(ab, u));
-        if (dd < 3.4 * t.s || p.distanceTo(b) < 4) hide.push(i);
+        if (dd < 3.4 * t.s || p.distanceTo(b) < 4 || p.distanceTo(a) < 4 + 2 * t.s) hide.push(i);
       });
     }
     const key = hide.join(',');

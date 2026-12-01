@@ -3,6 +3,7 @@
 // Purely presentational: the caller feeds it the seconds since boarding opened (server clock) and the
 // length of the beat; nothing here can delay the match. Primitives only, no assets.
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { currentQuality, disposeTree, PRESETS } from './quality';
 import { animatePlane, makePlane } from './people';
@@ -69,6 +70,8 @@ export class BoardingStage {
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
     r.shadowMap.enabled = q.shadows; r.shadowMap.type = THREE.PCFSoftShadowMap;
     const sc = this.scene;
+    // an environment for reflections: metal and glass otherwise render near-black
+    { const pm = new THREE.PMREMGenerator(r); sc.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
     sc.background = new THREE.Color(0xa9cfee);
     sc.fog = new THREE.Fog(0xc4dcef, 120, 620);
     sc.add(new THREE.HemisphereLight(0xe6f2ff, 0x7c8068, 1.35));

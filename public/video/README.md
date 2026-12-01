@@ -9,9 +9,9 @@ every phone, in step with the server clock. The game looks for these files:
 | `public/video/takeoff.jpg` | recommended | poster frame shown while the clip buffers |
 | `public/video/takeoff.webm` | optional | VP9 copy for browsers without H.264 |
 
-**No clip is shipped in this repository.** Until `takeoff.mp4` exists the game plays its own 3D take-off
-(runway roll, rotation, gear up, climb) instead — nothing breaks, nothing waits. The same fallback is used
-when the file cannot be decoded or a browser refuses to autoplay it.
+A clip is shipped (see **Credit** below — internal event use only). If `takeoff.mp4` is missing, cannot be
+decoded or a browser refuses to autoplay it, the game plays its own 3D take-off (runway roll, rotation, gear up,
+climb) instead — nothing breaks, nothing waits. `takeoff-portrait.mp4` is used on phones held upright.
 
 ## Specification
 

@@ -234,11 +234,13 @@ export function linkedinPost(m: Mem): string {
   const O = opsOf(m.campus);
   const mates = m.squad.filter((q) => !q.me).map((q) => q.name);
   const champ = m.team.rank === 1;
+  // one count everywhere (post, cards, journey): the challenges the journey lists as solved
+  const solvedN = m.journey?.summary?.solved ?? m.team.missions;
   const build = (hl: string[], ach: boolean) => [
     `🎮 ${champ ? 'We won' : 'Just played'} Hexaware Battlegrounds × ${O.op}! ${champ ? '🏆' : '🪂'}`,
     '',
     `Squad ${m.team.number} · ${m.team.name}${mates.length ? ` with ${mates.join(', ')}` : ''}: we dropped in from the plane${[
-      m.team.missions ? `decoded ${m.team.missions} mission${m.team.missions === 1 ? '' : 's'}` : '',
+      solvedN ? `cracked ${solvedN} challenge${solvedN === 1 ? '' : 's'}` : '',
       m.team.points ? `scored ${m.team.points} points` : '',
       m.team.kills ? `took out ${m.team.kills} rival squad${m.team.kills === 1 ? '' : 's'}` : '',
     ].filter(Boolean).reduce((acc, x, i, arr) => acc + (i === 0 ? ', ' : i === arr.length - 1 ? ' and ' : ', ') + x, '')} and played as one team.`,

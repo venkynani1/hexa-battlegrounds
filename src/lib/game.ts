@@ -83,7 +83,8 @@ export function useMapData(refreshKey = 0, campus?: string | null) {
     let alive = true;
     const hit = mapCache.get(key);
     if (hit && !refreshKey) setMap(hit);
-    rpc<MapData>('map_data', campus ? { p_campus: campus } : {}).then((m) => {
+    if (!campus) return () => { alive = false; }; // wait until the operation is known: no wasted download of the other map
+    rpc<MapData>('map_data', { p_campus: campus }).then((m) => {
       mapCache.set(key, m); if ((m as any).campus) mapCache.set((m as any).campus, m);
       if (alive) setMap(m);
     }).catch(() => {});

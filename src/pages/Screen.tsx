@@ -56,7 +56,7 @@ export default function Screen() {
   return (
     <div style={{ position: 'fixed', inset: 0 }} onClick={() => { unlockAudio(); setArmed(true); }}>
       <HostOverlays overlay={s.arena.overlay} paused={s.arena.paused} />
-      {!armed && (
+      {!armed && !['results', 'ended'].includes(s.arena.phase) && (
         <button className="btn ghost sm" style={{ position: 'fixed', right: 12, bottom: 12, zIndex: 99 }}
           onClick={() => { unlockAudio(); setArmed(true); document.documentElement.requestFullscreen?.().catch(() => {}); sfx.gate(); }}>
           🔊 Enable sound & fullscreen
@@ -317,7 +317,7 @@ function FinaleScreen({ s, map }: { s: any; map: MapData }) {
     </div>
   );
   if (!cbe) return body;
-  const board = [...(s.leaderboard || s.squads || [])].sort((a: any, b: any) => (b.points ?? 0) - (a.points ?? 0));
+  const board = [...(s.squads || [])].filter((q: any) => q.ready !== false).sort((a: any, b: any) => a.number - b.number);
   return <><ArenaFive squads={board.map((q: any) => ({ number: q.number, name: q.name, points: q.points }))}>{lift ? null : body}</ArenaFive>{lift && <TowerDTransition onDone={() => setLift(false)} />}</>;
 }
 

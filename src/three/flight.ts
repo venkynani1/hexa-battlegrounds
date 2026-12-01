@@ -5,6 +5,7 @@
 // accelerates down the runway on its gear, rotates, lifts off, tucks the gear away and climbs out,
 // with runway rumble in the camera and a synthesised engine note.
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { currentQuality, PRESETS, reducedMotion } from './quality';
 import { animatePlane, makePlane } from './people';
@@ -106,6 +107,8 @@ export class FlightStage {
     r.setPixelRatio(Math.min(PRESETS[currentQuality()].maxDpr, window.devicePixelRatio || 1));
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
     const sc = this.scene;
+    // an environment for reflections: metal and glass otherwise render near-black
+    { const pm = new THREE.PMREMGenerator(r); sc.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
     sc.background = new THREE.Color(0x9fc9ec);
     sc.fog = new THREE.Fog(0xb9d6ee, 600, 3600);
     sc.add(new THREE.HemisphereLight(0xdcefff, 0x5a6b48, 1.3));
@@ -165,7 +168,12 @@ export class FlightStage {
     // the campus at the end of the route
     const camp = new THREE.Group(); camp.position.set(5150, 0, 0);
     const lawn = new THREE.Mesh(new THREE.PlaneGeometry(560, 560), new THREE.MeshLambertMaterial({ color: 0x5f9a46 })); lawn.rotation.x = -Math.PI / 2; lawn.position.y = 0.3; camp.add(lawn);
-    const bm = new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.5 }); const gm = new THREE.MeshStandardMaterial({ color: cbe ? 0xc9b37a : 0x2f6f9a, roughness: 0.15, metalness: cbe ? 0.8 : 0.5 });
+    // facades with rows of windows (not plain boxes)
+    const fac = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d')!;
+      g.fillStyle = '#e9ecef'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#3d6c92'; for (let y = 6; y < 64; y += 16) g.fillRect(0, y, 64, 8);
+      g.fillStyle = 'rgba(0,0,0,0.12)'; for (let x = 0; x < 64; x += 8) g.fillRect(x, 0, 1, 64);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 2); return t; })();
+    const bm = new THREE.MeshStandardMaterial({ color: 0xffffff, map: fac, roughness: 0.5 }); const gm = new THREE.MeshStandardMaterial({ color: cbe ? 0xc9b37a : 0x2f6f9a, roughness: 0.15, metalness: cbe ? 0.8 : 0.5 });
     for (const [x, z, w, h, d] of [[-130, -120, 120, 34, 70], [90, -150, 140, 40, 80], [140, 90, 120, 30, 90], [-120, 120, 90, 26, 70], [0, 10, 70, 20, 60]] as number[][]) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [bm, bm, bm, bm, gm, gm]); b.position.set(x, h / 2, z); camp.add(b);
     }
@@ -180,7 +188,7 @@ export class FlightStage {
     })();
     for (let i = 0; i < 70; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: 0.6, depthWrite: false }));
-      sp.position.set(1200 + Math.random() * 3600, 120 + Math.random() * 60, (Math.random() < 0.5 ? -1 : 1) * (120 + Math.random() * 600)); sp.scale.setScalar(120 + Math.random() * 140);
+      sp.position.set(1200 + Math.random() * 3600, 120 + Math.random() * 60, (Math.random() < 0.5 ? -1 : 1) * (300 + Math.random() * 600)); sp.scale.setScalar(120 + Math.random() * 140); // clear of the camera's path
       sc.add(sp); this.clouds.push(sp);
     }
     this.plane.scale.setScalar(1.3);

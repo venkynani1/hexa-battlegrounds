@@ -38,7 +38,8 @@ export function ArenaFive({ children, squads = [] }: { children: ReactNode; squa
       <div className="a5-brand"><b>HEXAWARE</b><span>Tower D · Floor 5 · Hexaware Arena</span></div>
       {squads.length > 0 && (
         <div className="a5-panels" aria-label="Squad panels">
-          {squads.slice(0, 8).map((q, i) => <div key={q.number} className="a5-panel"><em>{i + 1}</em><b>#{q.number} {q.name}</b>{q.points !== undefined && <span>{q.points}</span>}</div>)}
+          {/* every squad on the map, in squad order: scores are secret until the results, so no places are shown */}
+          {[...squads].sort((a, b) => a.number - b.number).map((q) => <div key={q.number} className="a5-panel"><b>#{q.number} {q.name}</b>{q.points !== undefined && <span>{q.points}</span>}</div>)}
         </div>
       )}
       <div className="a5-content">{children}</div>

@@ -26,7 +26,8 @@ export type Mem = {
 // ── words ───────────────────────────────────────────────────────────────
 export const clock = (t?: string | null) => { if (!t) return ''; const d = new Date(t); return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
 export const day = (t?: string | null) => { const d = t ? new Date(t) : new Date(); return (Number.isNaN(d.getTime()) ? new Date() : d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
-export const zoneTitle = (z: Zone, i: number) => (z.stage === null ? z.label : `Zone ${i + 1} · ${z.label}`);
+/** the same words as the game's own HUD ("Phase 0 · Deployment"), not a separate numbering */
+export const zoneTitle = (z: Zone, _i: number) => (z.stage === null ? z.label : `Phase ${z.stage} · ${z.label}`);
 export const zoneWindow = (z: Zone) => { const a = clock(z.from); const b = clock(z.to); return a && b && a !== b ? `${a} – ${b}` : a; };
 const floorWord = (f?: string | null) => (!f ? '' : /^g$/i.test(f) ? 'ground floor' : /^\d+$/.test(f) ? `floor ${f}` : f);
 /** "Help Center · Hexavarsity, ground floor" (the building is left out when the name already says it) */
@@ -47,7 +48,7 @@ export function highlights(j?: Journey | null): string[] {
   const out: string[] = [];
   const solved = j.zones.flatMap((z) => z.solved);
   const zones = j.zones.filter((z) => z.stage !== null).length;
-  if (zones > 1) out.push(`🧭 ${zones} zones played from the drop to the finale`);
+  if (zones > 1) out.push(`🧭 ${zones} phases played from the drop to the finale`);
   const titles = [...new Set([...solved].sort((a, b) => b.points - a.points).map((c) => c.title))].slice(0, 3);
   if (titles.length) out.push(`🧩 ${solved.length} challenge${solved.length === 1 ? '' : 's'} cracked${titles.length ? ` — ${titles.map((t) => `“${t}”`).join(', ')}` : ''}`);
   const places = j.places.map((p) => p.name);

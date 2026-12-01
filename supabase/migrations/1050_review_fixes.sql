@@ -355,3 +355,47 @@ do $$ begin
 end $$;
 select _nav_build('siruseri');
 select _nav_build('coimbatore');
+
+-- ═══ more loot ══════════════════════════════════════════════════════════════
+-- about half as much again scattered over the map …
+do $$ begin
+  if to_regprocedure('_defaults_v1050b()') is null then alter function _defaults() rename to _defaults_v1050b; end if;
+end $$;
+create or replace function _defaults() returns jsonb language sql stable as $$
+  select d || (select coalesce(jsonb_object_agg(k, to_jsonb(ceil((v #>> '{}')::numeric * 1.5)::int)), '{}'::jsonb)
+                 from jsonb_each(d) e(k, v) where (k like 'loot\_%' or k in ('pickup_medkit', 'pickup_shield', 'pickup_coins')) and jsonb_typeof(v) = 'number')
+    from (select _defaults_v1050b() d) x $$;
+revoke all on function _defaults_v1050b(), _defaults() from public;
+
+-- … and two crates beside every outdoor place, once per match (a squad always finds something where it lands or runs)
+do $$ begin
+  if to_regprocedure('_spawn_pickups_v1050(uuid)') is null then alter function _spawn_pickups(uuid) rename to _spawn_pickups_v1050; end if;
+end $$;
+-- which places have had their crates this match (so a crate moved out of a prop never makes a place restock)
+create table if not exists pickup_stocked (arena_id uuid not null references arenas(id) on delete cascade, location_id text not null, primary key (arena_id, location_id));
+alter table pickup_stocked enable row level security;
+revoke all on pickup_stocked from public;
+do $$ begin execute 'revoke all on pickup_stocked from anon, authenticated'; exception when undefined_object then null; end $$;
+create or replace function _spawn_pickups(p_arena uuid) returns int
+language plpgsql as $$
+declare v_n int; a arenas; l record; k text; i int; ang float8; rad float8;
+  kinds text[] := array['ammo_light', 'medkit', 'ammo_rifle', 'shield', 'gun_smg', 'ammo_shell', 'vest1', 'gun_ar', 'helmet1', 'gun_shotgun', 'medkit', 'ammo_rifle'];
+begin
+  v_n := _spawn_pickups_v1050(p_arena);
+  select * into a from arenas where id = p_arena;
+  perform _use_campus(a.event_id);
+  for l in select * from locations loc where loc.enabled and coalesce(loc.level, 0) = 0 and loc.building is null and loc.kind not in ('start', 'stairs') loop
+    insert into pickup_stocked(arena_id, location_id) values (p_arena, l.id) on conflict do nothing;
+    if not found then continue; end if;
+    for i in 1 .. 2 loop
+      k := kinds[1 + floor(random() * array_length(kinds, 1))::int];
+      ang := random() * 2 * pi(); rad := 0.002 + random() * 0.003;
+      insert into pickups(arena_id, kind, x, y, level)
+      values (p_arena, k, greatest(0.01, least(0.99, l.x + cos(ang) * rad)), greatest(0.01, least(0.99, l.y + sin(ang) * rad)), 0);
+      v_n := v_n + 1;
+    end loop;
+  end loop;
+  return v_n;
+end $$;
+revoke all on function _spawn_pickups_v1050(uuid), _spawn_pickups(uuid) from public;
+do $$ begin execute 'revoke all on function _spawn_pickups_v1050(uuid), _spawn_pickups(uuid), _defaults_v1050b() from anon, authenticated'; exception when undefined_object then null; end $$;

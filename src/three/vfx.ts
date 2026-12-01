@@ -97,7 +97,7 @@ export class VFX {
   private uScale = { value: 300 };
   private tracerGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true);
   private flashGeo = new THREE.SphereGeometry(1, 8, 6);
-  private pool: { tracer: THREE.Mesh; flash: THREE.Mesh; t0: number; dur: number; busy: boolean }[] = [];
+  private pool: { tracer: THREE.Mesh; flash: THREE.Mesh; t0: number; dur: number; busy: boolean; a?: THREE.Vector3; b?: THREE.Vector3; streak?: number; base?: number; beam?: boolean }[] = [];
   private emitters = new Map<string, { p: THREE.Vector3; acc: number; rate: number; kind: 'smoke' | 'flare' }>();
   private v = new THREE.Vector3();
   private v2 = new THREE.Vector3();
@@ -109,7 +109,7 @@ export class VFX {
   constructor(private scene: THREE.Scene) {
     this.soft = new Layer(scene, this.uScale, false);
     this.glow = new Layer(scene, this.uScale, true);
-    const tracerC = new THREE.Color(1, 0.85, 0.45).multiplyScalar(3);
+    const tracerC = new THREE.Color(1, 0.78, 0.4).multiplyScalar(1.6);
     const flashC = new THREE.Color(1, 0.9, 0.6).multiplyScalar(2.6);
     for (let i = 0; i < 12; i++) {
       const tm = new THREE.MeshBasicMaterial({ color: tracerC, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
@@ -145,11 +145,14 @@ export class VFX {
       s.busy = true; s.t0 = performance.now(); s.dur = heavy ? 260 : weapon.includes('smg') ? 110 : 150;
       const e = pellets > 1 ? this.v2.copy(b).add(this.v.set((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 1.6)) : this.v2.copy(b);
       const len = a.distanceTo(e);
-      s.tracer.position.copy(a).add(e).multiplyScalar(0.5);
+      // a short bright streak that flies from the muzzle to the target (a sniper also leaves a faint full-length trail)
+      s.a = (s.a || new THREE.Vector3()).copy(a); s.b = (s.b || new THREE.Vector3()).copy(e);
+      s.streak = heavy ? len : Math.min(4, len * 0.5); s.beam = heavy;
       s.tracer.quaternion.setFromUnitVectors(UP, this.v.copy(e).sub(a).normalize());
-      const w = heavy ? 0.075 : pellets > 1 ? 0.03 : 0.045;
-      s.tracer.scale.set(w, len, w); s.tracer.visible = true;
-      s.flash.position.copy(a); s.flash.scale.setScalar(heavy ? 0.34 : 0.2); s.flash.visible = n === 0;
+      const w = heavy ? 0.05 : pellets > 1 ? 0.025 : 0.035;
+      s.tracer.scale.set(w, s.streak, w); s.tracer.position.copy(a).lerp(e, heavy ? 0.5 : 0); s.tracer.visible = true;
+      s.base = heavy ? 0.34 : pellets > 1 ? 0.28 : 0.2;
+      s.flash.position.copy(a); s.flash.scale.setScalar(s.base); s.flash.visible = n === 0;
     }
     this.burst(a, { count: heavy ? 9 : 5, color: 0xffd27a, intensity: 2.4, speed: 3, life: 0.1, size: 0.25 });
     this.burst(a, { soft: true, count: 3, color: 0xd9d4cc, intensity: 0.7, speed: 0.8, up: 0.8, life: 0.5, size: 0.35, drag: 2.5, grow: 1.2 });
@@ -210,9 +213,15 @@ export class VFX {
       if (!s.busy) continue;
       const k = (now - s.t0) / s.dur;
       if (k >= 1) { s.busy = false; s.tracer.visible = s.flash.visible = false; continue; }
-      (s.tracer.material as THREE.MeshBasicMaterial).opacity = 1 - k;
+      if (s.a && s.b && !s.beam) {
+        // the streak's head travels the whole way during the shot
+        const len = s.a.distanceTo(s.b); const half = (s.streak || 1) / 2;
+        const head = Math.min(len, half + (len - half) * Math.min(1, k * 1.6));
+        this.v2.copy(s.b).sub(s.a).normalize(); s.tracer.position.copy(s.a).addScaledVector(this.v2, Math.max(half, head - half));
+      }
+      (s.tracer.material as THREE.MeshBasicMaterial).opacity = s.beam ? 0.55 * (1 - k) : k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
       (s.flash.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - k * 2.5);
-      s.flash.scale.setScalar(0.2 + k * 0.25);
+      s.flash.scale.setScalar((s.base || 0.2) * (1 + k * 1.2));
     }
     for (const e of this.emitters.values()) {
       e.acc += dt * e.rate * this.density;

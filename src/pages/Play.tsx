@@ -21,7 +21,7 @@ import { Bomb, PatternLock, SignalLights } from '../components/ClueGames';
 import PlayingCards from '../components/PlayingCards';
 import { Approach, Cabin, flightTimes, GateBeat, Lounge, preloadBoarding } from '../components/Flight';
 import { PhaseBanner } from '../components/Phase';
-import { Countdown, FeedList, HostOverlays, HpBar, Loading, SettingsSheet, Sheet, TimerBar, toast, ZoneChip } from '../components/ui';
+import { Countdown, FeedList, HostOverlays, HpBar, Loading, SettingsSheet, Sheet, TimerBar, toast, ZoneChip, clearToasts } from '../components/ui';
 
 type Tab = 'world' | 'mission' | 'squad' | 'comms';
 
@@ -166,6 +166,7 @@ export default function Play() {
       {!inGame && (
         <main className="content">
           {phase === 'lobby' && (preloadBoarding(), <Lobby s={s} token={token} refresh={live.refresh} />)}
+          <ClearOnResults phase={phase} />
           {phase === 'boarding' && <><GateBeat s={s} />{s.online && <OnlineSquad s={s} token={token} refresh={live.refresh} />}<PhotoCard s={s} token={token} refresh={live.refresh} /><Lounge s={s} /></>}
           {phase === 'shuttle' && <><Cabin s={s} /><Roles s={s} token={token} refresh={live.refresh} /></>}
           {phase === 'roles' && (s.arena.overlay?.flight ? <><Approach s={s} /><Roles s={s} token={token} refresh={live.refresh} /></> : <Roles s={s} token={token} refresh={live.refresh} />)}
@@ -914,4 +915,10 @@ function ClueView({ c, role, left, backup }: { c: any; role: Role; left: number 
           {backup && <div className="panel good"><div className="panel-title">Backup codeword</div><div className="clue big mono">{backup}</div></div>}
     </>
   );
+}
+
+/** the results take the whole screen: alerts from the last minutes of play (lockdowns, seals) are cleared */
+function ClearOnResults({ phase }: { phase: string }) {
+  useEffect(() => { if (phase === 'results' || phase === 'ended') clearToasts(); }, [phase]);
+  return null;
 }

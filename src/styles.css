@@ -1600,3 +1600,9 @@ html.reduced-motion .elim-banner { animation: none; }
 .pod-row em small { font-size: 11px; letter-spacing: 0.08em; }
 
 .rs-rule { margin-top: 10px; font-size: clamp(12px, 1.3vw, 18px); color: rgba(255,255,255,0.62); letter-spacing: 0.02em; text-align: center; }
+
+/* projector squad wall at results: member names readable from the back of the room, the wall never runs off screen */
+.sw-card span { font-size: 16px; }
+
+/* the floating "Ask host" button never sits on top of the last thing on a phone screen */
+@media (max-width: 720px) { .app, .play-scroll, .page { padding-bottom: max(96px, env(safe-area-inset-bottom, 0px)); } .help-fab span { display: none; } .help-fab { padding: 10px 12px; } }

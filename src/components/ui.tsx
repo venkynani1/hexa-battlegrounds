@@ -16,10 +16,13 @@ export function toast(text: string, tone: 'info' | 'good' | 'bad' | 'warn' = 'in
   const t = { id: ++toastId, text, tone };
   listeners.forEach((l) => l(t));
 }
+/** clear every toast on screen (e.g. old lockdown alerts when the results arrive) */
+export function clearToasts() { listeners.forEach((l) => l({ id: -1, text: '', tone: 'info' })); }
 export function Toasts() {
   const [items, setItems] = useState<Toast[]>([]);
   useEffect(() => {
     const l = (t: Toast) => {
+      if (t.id === -1) { setItems([]); return; }
       setItems((x) => [...x.slice(-3), t]);
       setTimeout(() => setItems((x) => x.filter((i) => i.id !== t.id)), 3800);
     };

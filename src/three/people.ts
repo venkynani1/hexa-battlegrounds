@@ -117,12 +117,25 @@ export function makePlane() {
   const darkM = mat(0x4a5562, { rough: 0.5, metal: 0.4 });
   const fus = new THREE.Mesh(new THREE.CapsuleGeometry(2.6, 26, 6, 16), hullM); fus.rotation.x = Math.PI / 2; g.add(fus);
   const stripe = new THREE.Mesh(new THREE.CylinderGeometry(2.64, 2.64, 22, 16, 1, true, -0.4, 0.8), mat(0x1e8fd6, { rough: 0.4 })); stripe.rotation.x = Math.PI / 2; g.add(stripe);
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(44, 0.5, 6), hullM); wing.position.set(0, 0.6, -1); g.add(wing);
-  const tailW = new THREE.Mesh(new THREE.BoxGeometry(16, 0.4, 3.2), hullM); tailW.position.set(0, 2.2, 13); g.add(tailW);
+  // swept, tapered wings and tailplane (an airliner, like the one in the take-off footage)
+  const swept = (span: number, root: number, tip: number, sweep: number, thick: number) => {
+    const geo = new THREE.BoxGeometry(span, thick, root, 8, 1, 1); const pa = geo.getAttribute('position');
+    for (let i = 0; i < pa.count; i++) {
+      const u = Math.abs(pa.getX(i)) / (span / 2);
+      pa.setZ(i, pa.getZ(i) * (1 - u * (1 - tip / root)) + u * sweep); pa.setY(i, pa.getY(i) * (1 - u * 0.5) + u * 0.9);
+    }
+    geo.computeVertexNormals(); return geo;
+  };
+  const wing = new THREE.Mesh(swept(44, 8, 2.4, 6, 0.6), hullM); wing.position.set(0, -0.6, -1); g.add(wing);
+  const tailW = new THREE.Mesh(swept(16, 3.6, 1.4, 2.5, 0.35), hullM); tailW.position.set(0, 1.6, 12.5); g.add(tailW);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(2.6, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), hullM); nose.rotation.x = -Math.PI / 2; nose.scale.set(1, 1.5, 1); nose.position.set(0, 0, -15.6); g.add(nose);
   const fin = new THREE.Mesh(new THREE.BoxGeometry(0.5, 7, 4.5), mat(0x1e8fd6, { rough: 0.4 })); fin.position.set(0, 5, 13.5); g.add(fin);
-  for (const x of [-15, -8, 8, 15]) {
-    const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 4, 12), darkM); eng.rotation.x = Math.PI / 2; eng.position.set(x, -0.6, -2.5); g.add(eng);
-    const prop = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.25, 0.12), darkM); prop.position.set(x, -0.6, -4.6); prop.name = 'prop'; g.add(prop);
+  // two turbofans under the wings: nacelle, dark intake, a pylon up to the wing
+  for (const x of [-8.5, 8.5]) {
+    const eng = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.15, 5.2, 16), hullM); eng.rotation.x = Math.PI / 2; eng.position.set(x, -2.1, -3.2); g.add(eng);
+    const intake = new THREE.Mesh(new THREE.CircleGeometry(1.2, 16), darkM); intake.position.set(x, -2.1, -5.82); intake.rotation.y = Math.PI; g.add(intake);
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.4, 3), hullM); pylon.position.set(x, -1.1, -2.4); g.add(pylon);
+    const fan = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 0.06), darkM); fan.position.set(x, -2.1, -5.7); fan.name = 'prop'; g.add(fan);
   }
   // cabin windows: 18 panes, one mesh
   const panes: THREE.BufferGeometry[] = [];

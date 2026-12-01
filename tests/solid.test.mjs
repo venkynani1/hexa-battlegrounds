@@ -176,3 +176,23 @@ test('loot never spawns inside the fountain, the pond, the solar farm or a row o
   const blocks = await all(`select * from nav_rects where campus = 'siruseri' and kind = 'block'`);
   for (const p of rows) for (const r of blocks) assert.ok(!(p.x > r.x0 && p.x < r.x1 && p.y > r.y0 && p.y < r.y1), `crate at ${p.x},${p.y} inside ${r.id}`);
 });
+
+test('more loot: scattered amounts are about half as much again, and every outdoor place has crates beside it', async () => {
+  const d = (await one(`select _defaults() d`)).d;
+  assert.ok(d.pickup_medkit >= 36 && d.loot_gun_sniper >= 3, JSON.stringify({ medkit: d.pickup_medkit, sniper: d.loot_gun_sniper }));
+  await db.query('select _spawn_pickups($1)', [arena]);
+  // beside = within 0.012, or just outside the prop the place stands in (solar farm)
+  const bare = await all(`select l.id from locations l where l.enabled and l.level = 0 and l.building is null and l.kind not in ('start', 'stairs')
+     and (select count(*) from pickups p where p.arena_id = $1 and p.level = 0 and (
+            (abs(p.x - l.x) < 0.012 and abs(p.y - l.y) < 0.012)
+         or exists (select 1 from nav_rects r where r.campus = 'siruseri' and r.kind = 'block' and l.x between r.x0 and r.x1 and l.y between r.y0 and r.y1
+                      and p.x between r.x0 - 0.01 and r.x1 + 0.01 and p.y between r.y0 - 0.01 and r.y1 + 0.01))) < 2`, [arena]);
+  assert.deepEqual(bare.map((r) => r.id), [], 'outdoor places without crates beside them');
+  // stocked once per match: spawning again adds no clusters
+  const n1 = Number((await one(`select count(*) n from pickups where arena_id = $1`, [arena])).n);
+  await db.query(`update arenas set last_tick_at = null where id = $1`, [arena]).catch(() => {});
+  const before = Number((await one(`select count(*) n from pickup_stocked where arena_id = $1`, [arena])).n);
+  await db.query('select _spawn_pickups($1)', [arena]);
+  assert.equal(Number((await one(`select count(*) n from pickup_stocked where arena_id = $1`, [arena])).n), before, 'no place is stocked twice');
+  assert.ok(Number((await one(`select count(*) n from pickups where arena_id = $1`, [arena])).n) - n1 < 40, 'a second spawn only tops up scattered loot');
+});
