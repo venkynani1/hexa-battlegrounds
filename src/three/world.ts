@@ -1471,6 +1471,9 @@ export class WorldScene {
     if (!hit) b.add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 1.2 - 0.6, (Math.random() - 0.5) * 3));
     this.vfx.impact(b, hit, !!o.crit);
     if (!hit) return;
+    // feedback tiers: being hit is medium (large when knocked down); landing a crit or a knock-down on someone is felt too
+    if (B.data.me) this.kick(o.ko ? 0.8 : o.crit ? 0.5 : 0.35);
+    else if (o.ko) this.kick(0.25);
     B.tiltV = (B.tiltV ?? 0) + (this.reduced ? 0 : 5.5); // flinch
     if (o.dmg && this.mode === 'follow' && !B.data.me) {
       const sp = labelSprite(o.ko ? 'KNOCKED' : `-${o.dmg}`, o.crit || o.ko ? '#ffd23d' : '#ffffff', 'rgba(0,0,0,0)', o.crit || o.ko ? 1.15 : 0.9, true);
@@ -1718,6 +1721,8 @@ export class WorldScene {
     else if (!want && this.fpsOverlay) { this.fpsOverlay.dispose(); this.fpsOverlay = null; }
   }
   /** camera shake impulse (landing, taking a hit); none with reduced motion */
+  private shakeT = 0;
+  /** add trauma (0..1): hits add, they never reset; small ≈ 0.15, medium ≈ 0.4, large ≈ 0.8 */
   kick(amount: number) { if (!this.reduced) this.shake = Math.min(1, this.shake + amount); }
   /** for perf tooling */
   stats() { return { quality: this.quality, scale: this.adaptive.scale, fps: this.monitor.fps, p95: this.monitor.pct(0.95), calls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles }; }
@@ -1850,8 +1855,8 @@ export class WorldScene {
       const indoor = !d.foot && !d.chute && (d.level || 0) === 0 ? buildingAt(this.mapData, o.car.position.x / S + 0.5, o.car.position.z / S + 0.5) : null;
       const foot = !!d.foot || !!d.chute || !!indoor;
       // one-shot effects on state changes the server already made
-      if (o.wasChute && !d.chute) { o.landT = performance.now(); if (o.avatar.visible || foot) { this.vfx.landing(o.car.position); if (d.me) this.kick(0.35); } }
-      if (d.me && d.hp != null) { if (this.myHp != null && d.hp < this.myHp) this.kick(Math.min(0.6, (this.myHp - d.hp) / 40)); this.myHp = d.hp; }
+      if (o.wasChute && !d.chute) { o.landT = performance.now(); if (o.avatar.visible || foot) { this.vfx.landing(o.car.position); if (d.me) this.kick(0.45); } }
+      if (d.me && d.hp != null) { if (this.myHp != null && d.hp < this.myHp) this.kick(Math.min(0.25, (this.myHp - d.hp) / 80)); // zone and red-zone damage (shots add their own) this.myHp = d.hp; }
       if (o.wasDown !== undefined && o.wasDown !== !!d.down) this.vfx.pulse(o.car.position.clone().setY(o.car.position.y + 1), d.down ? 0xff4d5e : 0x2ee6ff);
       if (o.wasChute && !d.chute && o.avatar.visible) this.onEvent?.('landed', o.car.position.clone());
       if (o.wasFree && d.chute && !freefall) { // the canopy just opened
@@ -2100,8 +2105,7 @@ export class WorldScene {
         const sinceJump = (performance.now() - this.jumpAt) / 1000;
         const settle = Math.min(1, sinceJump / 1.6); // out of the door: wide at first (the plane pulls away), then locked on
         const back = 6.2 + 10 * (1 - settle); const up = 3.8 + 7 * (1 - settle);
-        const shake = this.reduced ? 0 : 0.09;
-        this.camPos.lerp(f.clone().addScaledVector(fwd, -back).add(new THREE.Vector3((Math.random() - 0.5) * shake, up + (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake)), Math.min(1, k * 5));
+        this.camPos.lerp(f.clone().addScaledVector(fwd, -back).add(new THREE.Vector3(0, up, 0)), Math.min(1, k * 5));
         this.camTarget.lerp(f.clone().addScaledVector(fwd, 18).add(new THREE.Vector3(0, -7.5, 0)), Math.min(1, k * 5));
         this.fovKick += ((this.reduced ? 0 : 10) - this.fovKick) * Math.min(1, dt * 2); // speed feel
       } else {
@@ -2214,11 +2218,18 @@ export class WorldScene {
       }
     }
     let shook = false;
-    if (this.shake > 0.01) {
-      const a = this.shake * this.shake * 0.35; shook = true;
-      this.camera.position.x += (Math.random() - 0.5) * a; this.camera.position.y += (Math.random() - 0.5) * a;
-      this.shake = Math.max(0, this.shake - dt * 2.2);
-    }
+    // trauma shake (game-feel skill): shake = trauma², smooth summed sines on the camera only (never the bodies),
+    // with a touch of roll; decays in real time. Free fall adds a steady low buffet of wind.
+    const buffet = this.mode === 'follow' && meObj?.data.chute && meObj.wasFree && !this.reduced ? 0.28 : 0;
+    const tr = Math.max(this.shake, buffet);
+    if (tr > 0.01) {
+      const a = tr * tr; shook = true; this.shakeT += dt * 30;
+      const r = new THREE.Vector3(); this.camera.getWorldDirection(r); const right = new THREE.Vector3(-r.z, 0, r.x).normalize();
+      this.camera.position.addScaledVector(right, 0.32 * a * Math.sin(this.shakeT * 1.7));
+      this.camera.position.y += 0.22 * a * Math.sin(this.shakeT * 2.3 + 1.3);
+      this.camera.rotateZ(0.022 * a * Math.sin(this.shakeT * 1.1 + 0.7));
+      this.shake = Math.max(0, this.shake - dt * 1.3);
+    } else this.shake = 0;
     // sound: listener on the camera, beds by situation, the nearest engines
     if (nowMs - this.ambAt > 66) {
       this.ambAt = nowMs;
