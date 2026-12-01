@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { friendly, rpc, store } from '../lib/api';
 import { feedText, floorLabel, floorName, locName, MapData, MATCH_PHASES, ROLES, ROLE_ORDER, Role, TIER_COLOR, lootText, GUNS, AMMO_NAME, LOOT_LEVEL } from '../lib/game';
-import { POLL_EXTRAPOLATE, predict, rivalMap, Shot, useRivals, useShots, useSquadLink } from '../lib/motion';
+import { alongPath, onRoute, POLL_EXTRAPOLATE, predict, rivalMap, Shot, useRivals, useShots, useSquadLink } from '../lib/motion';
 import { inBuilding } from '../lib/walls';
 import { doorHalf, moveBody, R_BUGGY, R_FOOT } from '../lib/collide';
 import { WORLD_S } from '../lib/layout';
@@ -45,6 +45,8 @@ function travelPos(s: any, map: MapData | null): XY | null {
     if (to && from) {
       const a = new Date(t.travel_started_at).getTime(); const b = new Date(t.travel_arrive_at).getTime();
       const p = Math.max(0, Math.min(1, (serverTime() - a) / Math.max(1, b - a)));
+      // the server's route (around buildings, in through the door) when it sent one
+      if (Array.isArray(t.travel_path) && t.travel_path.length >= 4) { const r = alongPath(t.travel_path, p); return [r.x, r.y]; }
       return [from[0] + (to.x - from[0]) * p, from[1] + (to.y - from[1]) * p];
     }
   }
@@ -426,6 +428,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const lastLoc = useRef<string | null>(s.team.location);
   const wallToast = useRef(0);
   const parkTry = useRef(0);
+  const routeStuck = useRef(0);
   if (import.meta.env.DEV) (window as any).__hbMe = me.current; // play-test hook (dev builds only)
   const [, tick] = useState(0);
 
@@ -533,8 +536,18 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
             setTimeout(() => sendSteer(true), 40);
           }
           const tp = travelPos(s, map);
-          if (s.team.state === 'traveling' && tp) { L.x = tp[0]; L.y = tp[1]; L.moving = true; }
-          else L.moving = false;
+          if (s.team.state === 'traveling' && tp) {
+            const gap = Math.hypot(tp[0] - L.x, tp[1] - L.y);
+            // on the route; small things in the way (a tree, a bollard, a parked car) are walked round, not through
+            if (gap > 0.03 || airRef.current || !s.team.dropped || (routeStuck.current > 1) ) { L.x = tp[0]; L.y = tp[1]; routeStuck.current = 0; }
+            else {
+              const kk = Math.min(1, dt * 10);
+              const m = moveBody(map, [L.x, L.y], [L.x + (tp[0] - L.x) * kk, L.y + (tp[1] - L.y) * kk], { r: vehRef.current === 'in' ? R_BUGGY : R_FOOT, level, bldg, vehicle: vehRef.current === 'in' && !inBuilding(map, tp[0], tp[1]) });
+              routeStuck.current = gap > 0.006 && Math.hypot(m.x - L.x, m.y - L.y) < gap * dt * 2 ? routeStuck.current + dt : 0;
+              L.x = m.x; L.y = m.y;
+            }
+            L.moving = true;
+          } else L.moving = false;
         }
       } else {
         // teammate: glide along the captain's broadcast (dead reckoning), else the server's position
@@ -685,7 +698,10 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const state: WorldState = useMemo(() => ({
     squads: squads.filter((x: any) => x.pos).map((x: any) => {
       const mine = x.id === s.team.id;
-      const rv = rivals.current.get(x.id);
+      const rv0 = rivals.current.get(x.id);
+      // a rival on a server route is drawn on that route (exact, no guessing between position reports)
+      const rt = !mine && rv0 ? onRoute(rv0.q, now) : null;
+      const rv = rt && rv0 ? { ...rv0, x: rt.x, y: rt.y, vx: rt.vx, vy: rt.vy, t: now } : rv0;
       const fresh = rv && now - rv.t < 5000;
       return {
         key: x.id, number: x.number, me: mine, ally: x.allied, inBattle: x.in_battle, down: x.state === 'recovery', moving: x.traveling,

@@ -120,3 +120,34 @@ export function useShots(arenaId: string | null | undefined, onShot: (s: Shot) =
   }, [arenaId]);
   return (s: Shot) => { chan.current?.send({ type: 'broadcast', event: 's', payload: s }); cb.current(s); };
 }
+
+/**
+ * A run along a route (flat x0, y0, x1, y1, … from the server: around buildings, in through the door) at
+ * fraction p of the way: where the squad is and which way it is heading (unit vector × route length).
+ */
+export function alongPath(path: number[], p: number): { x: number; y: number; dx: number; dy: number; len: number } {
+  const n = Math.floor(path.length / 2);
+  let total = 0;
+  for (let i = 0; i < n - 1; i++) total += Math.hypot(path[2 * i + 2] - path[2 * i], path[2 * i + 3] - path[2 * i + 1]);
+  const want = total * Math.max(0, Math.min(1, p)); let acc = 0;
+  for (let i = 0; i < n - 1; i++) {
+    const ax = path[2 * i]; const ay = path[2 * i + 1]; const bx = path[2 * i + 2]; const by = path[2 * i + 3];
+    const seg = Math.hypot(bx - ax, by - ay);
+    if (acc + seg >= want || i === n - 2) {
+      const k = seg > 1e-9 ? Math.max(0, Math.min(1, (want - acc) / seg)) : 1;
+      return { x: ax + (bx - ax) * k, y: ay + (by - ay) * k, dx: seg > 1e-9 ? (bx - ax) / seg : 0, dy: seg > 1e-9 ? (by - ay) / seg : 0, len: total };
+    }
+    acc += seg;
+  }
+  return { x: path[0], y: path[1], dx: 0, dy: 0, len: total };
+}
+
+/** a rival that is on a server route right now: its place and velocity along the route (else null) */
+export function onRoute(q: any, now = serverTime()): { x: number; y: number; vx: number; vy: number } | null {
+  if (!q || !Array.isArray(q.path) || q.path.length < 4 || !q.t0 || !q.t1) return null;
+  const a = new Date(q.t0).getTime(); const b = new Date(q.t1).getTime();
+  if (!(b > a) || now > b + 400) return null;
+  const r = alongPath(q.path, (now - a) / (b - a));
+  const spd = r.len / ((b - a) / 1000);
+  return { x: r.x, y: r.y, vx: now < b ? r.dx * spd : 0, vy: now < b ? r.dy * spd : 0 };
+}

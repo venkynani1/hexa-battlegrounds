@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { animateAvatar, animatePlane, Avatar, disposeAvatar, makeAvatar, makeChute, makePlane } from './people';
-import { collect, collectInto, resetSolids, solidBox, solidDisc, solidEllipse, uncollected, moveBody, R_FOOT, R_BUGGY } from '../lib/collide';
+import { buildingAt, collect, collectInto, resetSolids, solidBox, solidDisc, solidEllipse, uncollected, moveBody, R_FOOT, R_BUGGY } from '../lib/collide';
 import { zoneNow } from '../lib/zone';
 import type { MapData, Building } from '../lib/game';
 import { squadHex } from '../lib/game';
@@ -1784,7 +1784,9 @@ export class WorldScene {
         o.heading += dh * Math.min(1, dt * 8); turn = dh / Math.max(dt, 0.016);
       }
       o.car.rotation.y = o.heading;
-      const foot = !!d.foot || !!d.chute;
+      // nobody drives indoors: a squad that is inside a building is on foot, its buggy waits at the entrance
+      const indoor = !d.foot && !d.chute && (d.level || 0) === 0 ? buildingAt(this.mapData, o.car.position.x / S + 0.5, o.car.position.z / S + 0.5) : null;
+      const foot = !!d.foot || !!d.chute || !!indoor;
       // one-shot effects on state changes the server already made
       if (o.wasChute && !d.chute && o.avatar.visible) { this.vfx.landing(o.car.position); if (d.me) this.kick(0.5); }
       if (d.me && d.hp != null) { if (this.myHp != null && d.hp < this.myHp) this.kick(Math.min(0.6, (this.myHp - d.hp) / 40)); this.myHp = d.hp; }
@@ -1817,9 +1819,10 @@ export class WorldScene {
       setVehicleDetail(o.veh, camD < (this.mode === 'follow' ? 110 : 260));
       if (o.parked) setVehicleDetail(o.parked, camD < 110);
       // the buggy waits where it was parked (or in its parking bay) while the captain walks
-      if (d.foot && d.buggy && !d.chute) {
+      const parkAt = d.foot && d.buggy && !d.chute ? d.buggy : indoor ? [indoor.door[0], indoor.y1 + 0.011] : null;
+      if (parkAt) {
         if (!o.parked) { o.parked = makeVehicle({ color: squadHex(d.number), number: d.number }); this.scene.add(o.parked); }
-        const bp = W(d.buggy[0], d.buggy[1], 0);
+        const bp = W(parkAt[0], parkAt[1], 0);
         o.parked.position.set(bp.x, 0, bp.z);
         o.parked.visible = this.mode !== 'follow' || this.myLevel === 0;
         o.parked.scale.setScalar(this.mode === 'follow' ? 1 : 2);
