@@ -250,6 +250,31 @@ begin
   end if;
 end $$;
 
+-- ── demo dummies walk the same routes (round the buildings, in through the door) ──
+do $$
+declare src text; fn regprocedure := to_regprocedure('_bot_act(uuid)');
+begin
+  if fn is null then return; end if;
+  src := pg_get_functiondef(fn);
+  if position('1040 route' in src) > 0 then return; end if;
+  src := replace(src, '  d := sqrt((tx - cur[1]) ^ 2 + (ty - cur[2]) ^ 2);
+  if v_dir <> 0 and d < 0.012 then',
+'  -- 1040 route: head for the next corner of the route when a wall is in the way
+  if t.level = 0 then
+    declare v_path float8[]; begin
+      v_path := _nav_path(_cur_campus(), cur[1], cur[2], tx, ty);
+      if v_path is not null and array_length(v_path, 1) >= 6 then
+        tx := v_path[3]; ty := v_path[4]; v_final := false; v_dir := 0;
+        if sqrt((tx - cur[1]) ^ 2 + (ty - cur[2]) ^ 2) < 0.0015 then tx := v_path[5]; ty := v_path[6]; end if;
+      end if;
+    end;
+  end if;
+  d := sqrt((tx - cur[1]) ^ 2 + (ty - cur[2]) ^ 2);
+  if v_dir <> 0 and d < 0.012 then');
+  if position('1040 route' in src) = 0 then raise exception '1040: could not patch _bot_act'; end if;
+  execute src;
+end $$;
+
 revoke all on function _nav_hit(text, float8, float8, float8, float8, text[], float8), _nav_build(text), _nav_path(text, float8, float8, float8, float8), _teams_route(), _buggy_bay(integer, double precision, double precision) from public;
 do $$ begin execute 'revoke all on function _nav_hit(text, float8, float8, float8, float8, text[], float8), _nav_build(text), _nav_path(text, float8, float8, float8, float8), _teams_route(), _buggy_bay(integer, double precision, double precision) from anon, authenticated'; exception when undefined_object then null; end $$;
 

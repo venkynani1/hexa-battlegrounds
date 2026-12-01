@@ -810,7 +810,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   };
   const fpv = false; // open floors are shown from behind the captain (third person), like Free Fire
   const world3d: WorldState = { ...state, zone: zoneRaw, plane: s.arena.phase === 'play' ? plane : null, fpv, target: target?.id || null,
-    waypoint: marker ? { x: marker[0], y: marker[1] } : null, route: travelDest && s.team.dropped ? { x: travelDest.x, y: travelDest.y } : null };
+    waypoint: marker ? { x: marker[0], y: marker[1] } : null, route: travelDest && s.team.dropped ? { x: travelDest.x, y: travelDest.y, path: Array.isArray(s.team.travel_path) ? s.team.travel_path : undefined } : null };
   const where = here ? (SHORT[here.id] || here.name) : inB ? inB.name : travelDest ? null : 'Open ground';
 
   return (

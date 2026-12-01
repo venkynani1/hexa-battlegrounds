@@ -58,7 +58,7 @@ export type WorldState = {
   locRadius?: number;
   highlight?: string | null;
   waypoint?: { x: number; y: number } | null;
-  route?: { x: number; y: number } | null;
+  route?: { x: number; y: number; path?: number[] } | null;
 };
 export type CameraMode = 'follow' | 'overview' | 'orbit';
 export type LiveMe = { x: number; y: number; moving: boolean; joy?: boolean; jx?: number; yaw?: number; level?: number; bldg?: string | null; vx?: number; vy?: number };
@@ -483,6 +483,8 @@ export class WorldScene {
   private waypoint!: THREE.Group;
   private routeLine!: THREE.Mesh;
   private routeTo: THREE.Vector3 | null = null;
+  private routePts: THREE.Vector3[] | null = null;
+  private routeSegs: THREE.Mesh[] = [];
   private trees: { p: THREE.Vector3; s: number; palm: boolean }[] = [];
   private treeMeshes: THREE.InstancedMesh[] = [];
   private treeHidden = '';
@@ -1558,6 +1560,8 @@ export class WorldScene {
     if (st.waypoint) { const p = W(st.waypoint.x, st.waypoint.y); this.waypoint.position.set(p.x, 0, p.z); this.waypoint.visible = true; }
     else this.waypoint.visible = false;
     this.routeTo = st.route ? W(st.route.x, st.route.y) : null;
+    const rp = st.route?.path;
+    this.routePts = rp && rp.length >= 4 ? Array.from({ length: rp.length / 2 }, (_, i) => W(rp[2 * i], rp[2 * i + 1])) : this.routeTo ? [this.routeTo] : null;
     if (st.focus) this.focus.copy(W(st.focus.x, st.focus.y));
     this.hlId = st.highlight || null;
     const hl = st.highlight ? this.locs.get(st.highlight) : null;
@@ -1847,14 +1851,34 @@ export class WorldScene {
       }
     }
     if (live) live.yaw = this.yaw;
-    if (this.routeTo && meObj && this.myLevel === 0) {
-      const a = meObj.car.position; const b = this.routeTo;
-      const len = Math.hypot(b.x - a.x, b.z - a.z);
-      this.routeLine.visible = len > 1;
-      this.routeLine.scale.set(0.8, len, 1);
-      this.routeLine.position.set((a.x + b.x) / 2, 0.42, (a.z + b.z) / 2);
-      this.routeLine.rotation.set(-Math.PI / 2, 0, Math.atan2(b.x - a.x, b.z - a.z) + Math.PI);
-    } else this.routeLine.visible = false;
+    {
+      // the route on the ground: from where the squad is, along the remaining legs (round the buildings, to the door)
+      const pts = this.routePts; let legs: [THREE.Vector3, THREE.Vector3][] = [];
+      if (pts && meObj && this.myLevel === 0) {
+        const me = meObj.car.position; let next = 0;
+        if (pts.length > 1) {
+          let bd = Infinity;
+          for (let i = 0; i < pts.length - 1; i++) {
+            const a = pts[i]; const b = pts[i + 1]; const dx = b.x - a.x; const dz = b.z - a.z; const l2 = dx * dx + dz * dz || 1;
+            const u = Math.max(0, Math.min(1, ((me.x - a.x) * dx + (me.z - a.z) * dz) / l2));
+            const d = Math.hypot(me.x - (a.x + dx * u), me.z - (a.z + dz * u));
+            if (d < bd - 0.01) { bd = d; next = i + 1; }
+          }
+        }
+        let from = me;
+        for (let i = next; i < pts.length; i++) { legs.push([from, pts[i]]); from = pts[i]; }
+      }
+      while (this.routeSegs.length < legs.length) { const m = this.routeLine.clone(); this.scene.add(m); this.routeSegs.push(m); }
+      this.routeLine.visible = false;
+      this.routeSegs.forEach((m, i) => {
+        const leg = legs[i]; if (!leg) { m.visible = false; return; }
+        const [a, b] = leg; const len = Math.hypot(b.x - a.x, b.z - a.z);
+        m.visible = len > 1;
+        m.scale.set(0.8, len, 1);
+        m.position.set((a.x + b.x) / 2, 0.42, (a.z + b.z) / 2);
+        m.rotation.set(-Math.PI / 2, 0, Math.atan2(b.x - a.x, b.z - a.z) + Math.PI);
+      });
+    }
     if (this.waypoint.visible && !this.reduced) this.waypoint.getObjectByName('ring')!.scale.setScalar(1 + Math.sin(t * 4) * 0.15);
 
     if (this.beacon) this.beacon.visible = !(this.mode === 'follow' && this.myBldg === 'hexavarsity');
