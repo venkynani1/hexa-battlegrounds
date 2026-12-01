@@ -75,7 +75,7 @@ stateDiagram-v2
   shuttle --> roles: server time ≥ arrival
   roles --> play: role timer ends (auto-fill)
   play --> finale: host begins finale (all squads → TR14)
-  finale --> results: host locks results
+  finale --> results: results lock (autopilot or host) = top 2 revealed
   results --> ended
   results --> finale: host unlocks
 ```
@@ -185,6 +185,7 @@ Local load test (15 squads, 60 phones): p50 7 ms, p95 ≈ 130 ms, 0 server error
 - The finale position is derived from state (`_auto_fin_pos`: rounds launched, the reveal story row, results/winner/grand flags), so manual overrides never desync it; `_auto_resync` realigns the step after any manual phase change.
 - A round closes early when no instance of it is still active. `auto_next_at` holds the 10 s break, the 30 s reveal and the 15/20 s result beats; pause/resume and `_shift_arena` shift it.
 - `_auto_status` → `{on, label, at, length}` is published as `overlay.auto` (only when it changes) for phones and the projector, and returned per arena by `host_overview` as `auto`.
+- **1030 — results and boarding.** Locking a map's results (autopilot or the host's `lock_results`) reveals it in the same step (`_reveal_now`): `winner_revealed` is set, and with several played maps `grand_revealed` follows as soon as all of them have results. `unlock_results` takes both back until the map locks again. `reveal_winner` / `reveal_grand` still exist but nothing waits for them; `auto_reveal` is always 1. `spectator_state` and `player_state` return `podium` — the first two rows of the locked standings (`_podium`: rank, id, number, name, points, arena, tie) — and `results` / `grand` carry only those rows; the results phase ships no leaderboard and no other squad's score. Boarding lasts `_boarding_secs` (setting `boarding_seconds`, 2–5, default 4, in no length preset); `overlay.boarding = {t0, t1}` drives the pilot-boarding beat on every screen (`src/three/boarding.ts`), and the flight opens with `public/video/takeoff.mp4` when present, synced to `overlay.flight.t0` (`TakeoffVideo` in `src/components/Flight.tsx`), else the 3D take-off.
 - Errors inside a step roll back only that step, are logged once per 30 s as `autopilot / step` failures, and retry on the next tick.
 
 

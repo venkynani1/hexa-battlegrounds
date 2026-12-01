@@ -19,7 +19,7 @@ import BottleShoot from '../components/BottleShoot';
 import MemoryCards from '../components/MemoryCards';
 import { Bomb, PatternLock, SignalLights } from '../components/ClueGames';
 import PlayingCards from '../components/PlayingCards';
-import { Approach, Cabin, flightTimes, Lounge } from '../components/Flight';
+import { Approach, Cabin, flightTimes, GateBeat, Lounge } from '../components/Flight';
 import { PhaseBanner } from '../components/Phase';
 import { Countdown, FeedList, HostOverlays, HpBar, Loading, SettingsSheet, Sheet, TimerBar, toast, ZoneChip } from '../components/ui';
 
@@ -59,6 +59,7 @@ export default function Play() {
     pollFastMs: API_MODE ? 7000 : 9000,
     enabled: !!token,
     deadlines: (s) => [s?.online?.fill?.deadline, s?.mission?.deadline, s?.battle?.deadline, s?.team?.travel_arrive_at, s?.team?.recovery_deadline,
+      s?.arena?.phase === 'boarding' ? s?.arena?.overlay?.boarding?.t1 || s?.arena?.overlay?.auto?.at : null,
       s?.arena?.shuttle_arrive_at, s?.arena?.roles_deadline, s?.arena?.zone_next_at, s?.mission?.relay?.fallback_at,
       s?.mission?.clue?.reveal_seconds ? new Date(new Date(s.mission.started_at).getTime() + s.mission.clue.reveal_seconds * 1000).toISOString() : null],
   });
@@ -165,7 +166,7 @@ export default function Play() {
       {!inGame && (
         <main className="content">
           {phase === 'lobby' && <Lobby s={s} token={token} refresh={live.refresh} />}
-          {phase === 'boarding' && <>{s.online && <OnlineSquad s={s} token={token} refresh={live.refresh} />}<PhotoCard s={s} token={token} refresh={live.refresh} /><Lounge s={s} /></>}
+          {phase === 'boarding' && <><GateBeat s={s} />{s.online && <OnlineSquad s={s} token={token} refresh={live.refresh} />}<PhotoCard s={s} token={token} refresh={live.refresh} /><Lounge s={s} /></>}
           {phase === 'shuttle' && <><Cabin s={s} /><Roles s={s} token={token} refresh={live.refresh} /></>}
           {phase === 'roles' && (s.arena.overlay?.flight ? <><Approach s={s} /><Roles s={s} token={token} refresh={live.refresh} /></> : <Roles s={s} token={token} refresh={live.refresh} />)}
           {(phase === 'results' || phase === 'ended') && <Results s={s} />}
@@ -838,31 +839,38 @@ function CommsTab({ s, token, refresh }: { s: any; token: string; refresh: () =>
 
 // ── Results ─────────────────────────────────────────────────────────────
 function Results({ s }: { s: any }) {
-  if (!s.results) {
+  const podium: any[] | null = s.podium || s.results || null;
+  if (!podium?.length) {
     return (
       <div className="panel center col" style={{ alignItems: 'center', padding: 30 }}>
-        <div className="kind-tag">🔒 Results locked</div>
+        <div className="kind-tag">🏁 Match over</div>
         <div className="mega" style={{ fontSize: 44 }}>Eyes on the big screen</div>
-        <p className="muted">The host will reveal the champion on the projector.</p>
+        <p className="muted">The champion and the runner-up are coming up.</p>
         <MemoriesButton />
         <WelcomeNote />
       </div>
     );
   }
-  // only the winner is announced — no runner-up, no ranking
-  const win = s.results[0];
-  const mine = s.results.find((r: any) => r.number === s.team.number);
-  const champs = win && win.number === s.team.number;
+  // the top two are announced — nobody else gets a place
+  const [win, second] = podium;
+  const me = s.team.number;
+  const rank = win.number === me ? 1 : second?.number === me ? 2 : null;
+  const mine = s.mine || podium.find((r: any) => r.number === me);
+  const row = (r: any, place: 1 | 2) => (
+    <div className={`pod-row ${place === 1 ? 'gold' : 'silver'} ${r.number === me ? 'me' : ''}`} style={{ ['--sq' as any]: squadHex(r.number) }}>
+      <i aria-hidden>{place === 1 ? '🏆' : '🥈'}</i>
+      <div><small>{place === 1 ? 'Champion' : 'Runner-up'}</small><b>Squad {r.number}{r.number === me ? ' · you' : ''}</b><span>{r.name}</span></div>
+      <em>{Number(r.points ?? 0).toLocaleString('en-IN')}<small> pts</small></em>
+    </div>
+  );
   return (
-    <div className={`panel center win-card ${champs ? 'good' : ''}`}>
-      <Celebrate color={win ? squadHex(win.number) : undefined} />
-      <div className="kind-tag">{s.arena.name} · Winner</div>
-      <div className="win-trophy" aria-hidden>🏆</div>
-      <div className="mega gold" style={{ fontSize: 'clamp(34px, 10vw, 64px)' }}>Squad {win?.number}</div>
-      <div style={{ fontSize: 18 }}>{win?.name}</div>
-      {champs
-        ? <div className="mega" style={{ fontSize: 26, marginTop: 12, whiteSpace: 'normal' }}>You are the Champions of {opsOf(s.campus).short}!</div>
-        : <p className="muted" style={{ marginTop: 12 }}>GG! Your squad finished with {mine?.points ?? 0} points, {mine?.missions ?? 0} missions and {mine?.battles ?? 0} fights won.</p>}
+    <div className={`panel center win-card ${rank ? 'good' : ''}`}>
+      <Celebrate color={squadHex(win.number)} />
+      <div className="kind-tag">{s.arena.name} · Final result</div>
+      {rank === 1 && <div className="mega gold" style={{ fontSize: 'clamp(28px, 8vw, 48px)', whiteSpace: 'normal' }}>You are the Champions of {opsOf(s.campus).short}!</div>}
+      {rank === 2 && <div className="mega" style={{ fontSize: 'clamp(26px, 7vw, 42px)', whiteSpace: 'normal', color: '#dfe7f2' }}>🥈 Runners-up — so close!</div>}
+      <div className="pod-rows">{row(win, 1)}{second && row(second, 2)}</div>
+      {!rank && <p className="muted" style={{ marginTop: 12 }}>GG! Your squad finished with {mine?.points ?? 0} points, {mine?.missions ?? 0} missions and {mine?.battles ?? 0} fights won.</p>}
       <MemoriesButton />
       <WelcomeNote />
     </div>

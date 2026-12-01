@@ -1,12 +1,69 @@
 // The flight from Chennai International Airport to Hexaware Siruseri, as one cinematic driven by
 // progress p (0 → 1): taxi and take-off on runway 07, climb out over the city, cruise above the
 // clouds along the coast (OMR), then descend towards the campus. Primitives only, no assets.
+// The take-off (also the stand-in whenever the real take-off clip is not available): the aircraft
+// accelerates down the runway on its gear, rotates, lifts off, tucks the gear away and climbs out,
+// with runway rumble in the camera and a synthesised engine note.
 import * as THREE from 'three';
-import { currentQuality, PRESETS } from './quality';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { currentQuality, PRESETS, reducedMotion } from './quality';
 import { animatePlane, makePlane } from './people';
+import { audioGraph } from '../lib/sound';
 
 const LEN = 5200;          // runway start → campus, in world units
 const CRUISE = 260;
+const ROTATE = 0.14;       // nose-up angle at lift-off
+const ROLL = 0.13; const CLIMB = 0.32;   // the same marks flightPath uses
+
+/** engines: 0 = silent, 1 = take-off power */
+export function enginePower(p: number) {
+  if (p <= 0) return 0.3;
+  if (p < ROLL) return 0.45 + 0.55 * Math.min(1, (p / ROLL) * 2.2);
+  if (p < CLIMB) return 1 - 0.45 * ((p - ROLL) / (CLIMB - ROLL));
+  return Math.max(0, 0.55 * (1 - (p - CLIMB) / 0.08));   // fades into the cruise (the cabin has its own ambience)
+}
+
+/** landing gear for the drop plane (people.ts builds the airframe): nose leg and two main legs, in the plane's own space */
+function makeGear() {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const [x, z] of [[0, -11.5], [-3.1, 1.2], [3.1, 1.2]]) {
+    parts.push(new THREE.CylinderGeometry(0.17, 0.17, 1.9, 8).translate(x, -3.1, z));
+    for (const dx of [-0.36, 0.36]) parts.push(new THREE.CylinderGeometry(0.62, 0.62, 0.5, 12).rotateZ(Math.PI / 2).translate(x + dx, -3.99, z));
+  }
+  const g = new THREE.Mesh(mergeGeometries(parts, false)!, new THREE.MeshLambertMaterial({ color: 0x23262b }));
+  g.name = 'gear';
+  return g;
+}
+
+/** A turboprop note that follows the throttle. Uses the game's own audio graph (silent until the player has tapped once; follows mute and volume). */
+class EngineSound {
+  private n: { src: AudioBufferSourceNode; osc: OscillatorNode; lp: BiquadFilterNode; gain: GainNode; ctx: AudioContext } | null = null;
+  set(power: number) {
+    if (!this.n) {
+      if (power <= 0.01) return;
+      const g = audioGraph(); if (!g) return;
+      const { ctx, master } = g;
+      const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = buf.getChannelData(0); let last = 0;
+      for (let i = 0; i < d.length; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const osc = ctx.createOscillator(); osc.type = 'sawtooth';
+      const og = ctx.createGain(); og.gain.value = 0.16;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+      const gain = ctx.createGain(); gain.gain.value = 0;
+      src.connect(lp); osc.connect(og).connect(lp); lp.connect(gain).connect(master);
+      src.start(); osc.start();
+      this.n = { src, osc, lp, gain, ctx };
+    }
+    const { ctx, osc, lp, gain } = this.n; const t = ctx.currentTime;
+    gain.gain.setTargetAtTime(0.5 * power, t, 0.25);
+    osc.frequency.setTargetAtTime(52 + 64 * power, t, 0.3);
+    lp.frequency.setTargetAtTime(160 + 900 * power, t, 0.3);
+  }
+  stop() {
+    const n = this.n; this.n = null; if (!n) return;
+    try { n.gain.gain.setTargetAtTime(0, n.ctx.currentTime, 0.1); n.src.stop(n.ctx.currentTime + 0.5); n.osc.stop(n.ctx.currentTime + 0.5); } catch { /* already stopped */ }
+  }
+}
 
 function cityTex(seed: number) {
   const c = document.createElement('canvas'); c.width = 64; c.height = 128;
@@ -21,8 +78,9 @@ function cityTex(seed: number) {
 /** where the plane is at progress p (x along the route, y altitude) and its pitch */
 export function flightPath(p: number) {
   const roll = 0.13; const climb = 0.32; const descend = 0.8;
-  if (p < roll) { const k = p / roll; return { x: 120 + k * k * 520, y: 2.6, pitch: 0, phase: 'Take-off roll' }; }
-  if (p < climb) { const k = (p - roll) / (climb - roll); return { x: 640 + k * 900, y: 2.6 + (CRUISE - 2.6) * (1 - Math.cos(k * Math.PI)) / 2, pitch: 0.22 * Math.sin(k * Math.PI), phase: 'Climbing out of Chennai' }; }
+  // the roll: full power, then the nose comes up for the last quarter of it (rotation) before the wheels leave
+  if (p < roll) { const k = p / roll; const rot = Math.max(0, (k - 0.74) / 0.26); return { x: 120 + k * k * 520, y: 2.6, pitch: ROTATE * rot * rot * (3 - 2 * rot), phase: 'Take-off roll' }; }
+  if (p < climb) { const k = (p - roll) / (climb - roll); return { x: 640 + k * 900, y: 2.6 + (CRUISE - 2.6) * (1 - Math.cos(k * Math.PI)) / 2, pitch: ROTATE * (1 - k) + 0.2 * Math.sin(k * Math.PI), phase: 'Climbing out of Chennai' }; }
   if (p < descend) { const k = (p - climb) / (descend - climb); return { x: 1540 + k * 2900, y: CRUISE, pitch: 0, phase: 'Cruising along OMR' }; }
   const k = (p - descend) / (1 - descend);
   return { x: 4440 + k * 760, y: CRUISE - 110 * k, pitch: -0.08 * Math.sin(k * Math.PI), phase: 'Approaching Hexaware Siruseri' };
@@ -37,6 +95,9 @@ export class FlightStage {
   private raf = 0;
   private ro: ResizeObserver;
   private camPos = new THREE.Vector3(60, 12, 40);
+  private gear = makeGear();
+  private engine = new EngineSound();
+  private still = reducedMotion();
   progress = 0;
 
   constructor(private canvas: HTMLCanvasElement, campus?: string) {
@@ -123,6 +184,7 @@ export class FlightStage {
       sc.add(sp); this.clouds.push(sp);
     }
     this.plane.scale.setScalar(1.3);
+    this.plane.add(this.gear);
     sc.add(this.plane);
 
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(canvas);
@@ -145,17 +207,30 @@ export class FlightStage {
     this.plane.rotation.set(0, -Math.PI / 2, 0);
     this.plane.rotateX(f.pitch);
     animatePlane(this.plane, now / 1000);
+    // gear up: the legs swing away in the first part of the climb
+    const up = Math.min(1, Math.max(0, (p - ROLL - 0.012) / 0.05));
+    this.gear.visible = up < 1;
+    this.gear.position.y = up * 1.7; this.gear.scale.y = 1 - up * 0.75;
+    this.engine.set(enginePower(p));
     // chase camera: low beside the runway, then behind and above in the air
     const air = Math.min(1, Math.max(0, (p - 0.08) / 0.2));
     const want = new THREE.Vector3(f.x - 70 - air * 60, f.y + 10 + air * 34, 46 + air * 20);
     this.camPos.lerp(want, 0.08);
     this.camera.position.copy(this.camPos);
+    // runway rumble: grows with speed, gone a moment after the wheels leave the ground
+    const rumble = this.still ? 0 : p < ROLL ? 0.15 + 0.85 * (p / ROLL) : Math.max(0, 1 - (p - ROLL) / 0.035);
+    if (rumble > 0) {
+      const t = now / 1000;
+      this.camera.position.x += Math.sin(t * 61) * 0.22 * rumble;
+      this.camera.position.y += (Math.sin(t * 47 + 1.3) * 0.34 + Math.sin(t * 113) * 0.12) * rumble;
+    }
     this.camera.lookAt(f.x + 40 + air * 80, f.y - air * 28, 0);
     this.renderer.render(this.scene, this.camera);
   };
 
   dispose() {
     cancelAnimationFrame(this.raf); this.ro.disconnect();
+    this.engine.stop();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry?.dispose?.(); });
     this.renderer.dispose();
   }
