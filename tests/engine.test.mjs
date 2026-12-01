@@ -425,8 +425,11 @@ test('finale: synchronized rounds for all squads, deterministic results, gated r
   const st = locked.result[arena1].standings;
   for (let i = 1; i < st.length; i++) assert.ok(st[i - 1].points >= st[i].points);
   sv = await call('spectator_state', spec);
-  assert.equal(sv.results, null, 'standings stay hidden until the reveal');
-  await call('host_command', host.token, arena1, 'reveal_winner', {}, null);
+  // locking IS the reveal (1030): the projector has the top 2 at once, and only the top 2
+  assert.equal(sv.results[0].number, st[0].number);
+  assert.deepEqual(sv.podium.map((x) => x.number), st.slice(0, 2).map((x) => x.number));
+  assert.equal(sv.results.length, 2);
+  assert.equal((await call('host_command', host.token, arena1, 'reveal_winner', {}, null)).ok, true, 'the old button is harmless');
   sv = await call('spectator_state', spec);
   assert.equal(sv.results[0].number, st[0].number);
   const g = await call('host_command', host.token, null, 'reveal_grand', {}, null);

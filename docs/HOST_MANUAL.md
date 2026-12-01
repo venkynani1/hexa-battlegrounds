@@ -42,7 +42,7 @@ Game control → **Automatic match**: pick a length and press **▶ START MATCH*
 | Standard | phases at 2, 6, 11, 16 min · finale at 21 min | 2 battle rounds | ≈ 35 min |
 | Full | phases at 3, 15, 30, 45 min · finale at 55 min | 3 battle rounds | ≈ 75 min |
 
-After that nothing needs a button: boarding at the gate → take-off and flight (roles handed out automatically) → the plane crosses the campus and squads jump → Phases 0–4 (zone shrinks, airdrops, red zones from Phase 2, loot on the ground, and from Phase 1 a lockdown alarm every few minutes that seals floors and buildings one by one) → finale in Training Room 14 (entry round A, exchange round B, battle round(s) C, Final Lockdown D, final code E). Each finale round ends early once every squad has finished it, with a 10 s break before the next → results lock → winner reveal → grand champion when every map has its winner.
+After that nothing needs a button: a 4-second boarding (the pilot walks up the stairs, the door closes) → take-off (real footage if `public/video/takeoff.mp4` is installed, else 3D) and flight (roles handed out automatically) → the plane crosses the campus and squads jump → Phases 0–4 (zone shrinks, airdrops, red zones from Phase 2, loot on the ground, and from Phase 1 a lockdown alarm every few minutes that seals floors and buildings one by one) → finale in Training Room 14 (entry round A, exchange round B, battle round(s) C, Final Lockdown D, final code E). Each finale round ends early once every squad has finished it, with a 10 s break before the next → results lock → winner reveal → grand champion when every map has its winner.
 
 - The panel shows what happens next and when (also shown on the projector and phones).
 - **Pause** freezes everything, including the autopilot's countdown. **Resume** carries on.
@@ -96,7 +96,7 @@ Follow the run-sheet in [GAME_DESIGN.md](GAME_DESIGN.md#120-minute-run-sheet-per
 2. **DRIVE** → take-off and flight (40 s, players pick their roles on board) → 6 s approach → the plane crosses the campus, squads jump (anyone still on board is dropped automatically when it leaves).
 3. During play: airdrops and **red zones** (Map & zone), **lockdown alarms** and loot top-ups (Suspense → Collapsing Campus), zone warnings (Map & zone or automatic). The safe zone is a shrinking circle; squads outside lose HP over time and are never teleported. Red zones give phones a 20 s warning, then hit squads still inside for 30 HP.
 4. **Begin finale** → set stage and **Launch round** for A, B, C (repeat C as you like), **Final lockdown** for D, launch E.
-5. **Lock results** → **Reveal winner** on each map → **Reveal grand champion**.
+5. **Lock results** on each map — the champion and the runner-up appear on that map's projector and the phones at once (no Reveal button). With several maps the grand champion follows by itself when the last map locks. To correct a score: **Unlock**, fix it, lock again.
 6. Logs → **Export event summary** (results, ledger, audit, aggregate analytics).
 
 ## Incident playbook
@@ -140,5 +140,5 @@ Follow the run-sheet in [GAME_DESIGN.md](GAME_DESIGN.md#120-minute-run-sheet-per
 - **Squad list (top left on every phone):** teammates 1–4 with their role. A player silent for 15 s shows 📶 (reconnecting); after **60 s** (setting `away_seconds`) they show **BOT**.
 - **The bot:** an online teammate receives the missing player's clue as a second clue ("🤖 Bot relays the Intel clue"), so the squad can still solve every box. If the **captain** drops, the first online teammate becomes captain. When the player comes back, the bot leaves and every role — including the captaincy — goes back. Every change is announced in squad chat and as a toast.
 - **Squad chat:** on every phone (tap the squad list). Messages and one-tap pings. Online players also get Teams call / chat buttons.
-- **No rankings during the match:** phones and the projector show no leaderboard and no scores of other squads; each squad sees only its own points. At the end only the **winner** is revealed (no runner-up, no podium).
+- **No rankings during the match:** phones and the projector show no leaderboard and no scores of other squads; each squad sees only its own points. At the end the **top 2 — champion and runner-up —** are shown automatically on the projector and the phones (nobody else gets a place).
 - **Landscape:** the HUD is laid out for phones held sideways (minimap + squad list left, buttons right, the middle clear) and for portrait.

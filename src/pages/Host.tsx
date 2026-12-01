@@ -1,4 +1,5 @@
 import { ONLINE } from '../lib/edition';
+import { nudgeArena } from '../lib/nudge';
 import { opsOf } from '../lib/campus';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -161,6 +162,8 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
       if (errs.length) toast(`Some maps refused: ${errs.map((x: any) => friendly(new GameError(x.error))).join('; ')}`, 'warn');
       else if (!quiet) toast(`✔ ${command.replace(/_/g, ' ')}`, 'good');
       live.refresh();
+      // moments every phone should see together
+      if (['start_match', 'open_boarding', 'drive', 'lock_results', 'unlock_results'].includes(command)) Object.keys(r.result || {}).forEach((id) => id !== 'event' && nudgeArena(id));
       return r.result;
     } catch (e) { toast(friendly(e), 'bad'); return null; }
   }, [token, live.refresh]);
@@ -292,7 +295,7 @@ function AutoPanel({ d, list, all, cmd }: { d: any; list: any[]; all: boolean; c
           </div>
           <button className="btn primary auto-start" disabled={ready === 0} onClick={start}>▶ START MATCH</button>
           <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>
-            {ready === 0 ? 'Waiting for at least one complete squad (4 players).' : `${ready} squad${ready === 1 ? '' : 's'} ready. One press runs everything — from boarding to the winner reveal.`}
+            {ready === 0 ? 'Waiting for at least one complete squad (4 players).' : `${ready} squad${ready === 1 ? '' : 's'} ready. One press runs everything — a 4-second boarding, take-off, the match, and the top 2 on the projector.`}
           </p>
         </>
       )}
@@ -768,19 +771,20 @@ function Finale({ d, arenas, arena, cmd }: { d: any; arenas: any[]; arena: strin
               <tbody>{standings(a.id).map((t: any, i: number) => <tr key={t.id}><td>{i + 1}</td><td>{t.number} · {t.name}</td><td><b>{t.points}</b></td><td>{t.final_points}</td><td>{t.missions}</td><td>{t.battles}</td></tr>)}</tbody></table>
             <div className="row wrap" style={{ marginTop: 10 }}>
               {!a.results_locked && <button className="btn sm warn" onClick={() => confirm(`Lock results for ${a.name}? The active round closes.`) && cmd(a.id, 'lock_results')}>Lock results</button>}
-              {a.results_locked && !a.winner_revealed && <button className="btn sm gold" onClick={() => cmd(a.id, 'reveal_winner')}>🏆 Reveal winner</button>}
+              {a.results_locked && <span className="chip good">🏆 Top 2 on the projector</span>}
               {a.results_locked && <button className="btn sm ghost" onClick={() => confirm('Unlock results and return to the finale?') && cmd(a.id, 'unlock_results')}>Unlock</button>}
               <button className="btn sm ghost" onClick={() => confirm('End the game on this map?') && cmd(a.id, 'end_game')}>End game</button>
             </div>
-            {a.results?.[0]?.tie && <p className="chip warn" style={{ whiteSpace: 'normal' }}>Tie at the top after all tie-breakers — run a tiebreaker round (launch a final round) before revealing.</p>}
+            {a.results?.[0]?.tie && <p className="chip warn" style={{ whiteSpace: 'normal' }}>Tie at the top after all tie-breakers — the projector places the lower squad number first. To settle it properly: Unlock, launch a final round, and lock again.</p>}
           </div>
         ))}
       </div>
       {arenas.length > 1 && (
         <div className="panel">
           <div className="panel-title">Grand champion across all maps</div>
-          <button className="btn gold" disabled={!arenas.every((a: any) => a.results_locked)} onClick={() => cmd(null, 'reveal_grand')}>Reveal grand champion on every projector</button>
-          {!arenas.every((a: any) => a.results_locked) && <p className="muted" style={{ fontSize: 12 }}>Lock results on every map first.</p>}
+          <p className="muted" style={{ margin: 0 }}>{d.event?.grand_revealed
+            ? 'On every projector now: the grand champion and runner-up of all maps.'
+            : 'Shown automatically on every projector as soon as every map that was played has its results.'}</p>
         </div>
       )}
     </>
@@ -826,7 +830,7 @@ const SETTING_HELP: Record<string, string> = {
   pts_relay_bonus: 'Bonus to the squad that shared a codeword', pts_relocation: 'Escaping a collapsing zone in time', pen_recovery: 'Penalty on reaching 0 HP',
   finale_max: 'Max points per final battle/code round', finale_entry_max: 'Max points: entry lock', finale_exchange_max: 'Max points: exchange',
   hp_max: 'Max HP', hp_respawn: 'HP after recovery', dmg_fail: 'Damage for a failed mission', dmg_zone: 'Legacy zone damage (unused by the circular zone)', shield_max: 'Max shield',
-  shuttle_seconds: 'Shuttle ride (s)', roles_seconds: 'Role claim window (s)', bus_size: 'Squads per bus', arena_size: 'Squads per map (≤15 keeps the free tier safe)',
+  boarding_seconds: 'Boarding before take-off (2–5 s)', shuttle_seconds: 'Flight to the campus (s; the first seconds are the take-off)', roles_seconds: 'Role claim window (s)', bus_size: 'Squads per bus', arena_size: 'Squads per map (≤15 keeps the free tier safe)',
   attack_cooldown: 'Attacker cooldown (s)', protect_seconds: 'Protection after battle/respawn (s)', recovery_seconds: 'Recovery window (s)',
   zone_warning: 'Zone warning (s)', airdrop_window: 'Airdrop claim window (s)', airdrop_interval: 'Auto airdrop every N minutes (0 = host only)',
   intel_fallback: 'Codeword backup to Intel after (s)', relay_chance: 'Chance (%) a mission is a cross-team relay', hint_cost: 'Hint cost (coins)',
@@ -977,15 +981,11 @@ function OnlinePanel({ d, token, cmd }: { d: any; token: string; cmd?: Cmd }) {
     <>
       {cmd && locked.length > 0 && (
         <div className="panel reveal-panel">
-          <div className="panel-title">🏆 Results are locked — only you can reveal them</div>
-          <p className="muted" style={{ margin: 0 }}>Phones and the projector show “Results sealed” until you press Reveal. Put the projector on full screen first.</p>
+          <div className="panel-title">🏆 Results are shown automatically</div>
+          <p className="muted" style={{ margin: 0 }}>The champion and the runner-up appear on the projector and the phones the moment a map finishes — there is nothing to press. To correct a score, use Finale → Unlock, fix it and lock again: the screens follow.</p>
           <div className="row wrap" style={{ gap: 8 }}>
-            {locked.map((a: any) => a.winner_revealed
-              ? <span key={a.id} className="chip good">{a.name}: revealed</span>
-              : <button key={a.id} className="btn gold big" onClick={() => confirm(`Reveal the winner of ${a.name} on its projector and every phone?`) && cmd(a.id, 'reveal_winner')}>🏆 Reveal {a.name} winner</button>)}
-            {played.length > 1 && !d.event.grand_revealed && (
-              <button className="btn gold big" disabled={!played.every((a: any) => a.results_locked && a.winner_revealed)} onClick={() => confirm('Reveal the grand champion of all maps?') && cmd(null, 'reveal_grand')}>👑 Reveal grand champion</button>
-            )}
+            {locked.map((a: any) => <span key={a.id} className="chip good">{a.name}: 🏆 {a.results?.[0] ? `Squad ${a.results[0].number}` : '—'}{a.results?.[1] ? ` · 🥈 Squad ${a.results[1].number}` : ''}</span>)}
+            {played.length > 1 && <span className={`chip ${d.event.grand_revealed ? 'good' : ''}`}>👑 Grand champion: {d.event.grand_revealed ? 'on every projector' : 'after the last map finishes'}</span>}
           </div>
         </div>
       )}

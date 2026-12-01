@@ -55,8 +55,15 @@ test('one Start runs the whole match and declares the winner', async () => {
   assert.equal(s.phase_schedule, '1,3,5,7');
   assert.equal(s.finale_battles, 1);
 
-  // bus leaves, arrives, roles lock — no host input
-  await db.query(`update arenas set auto_next_at = now() - interval '1 second' where id = $1`, [id]);
+  // boarding is a 4-second beat: the plane is away within 5 s of Start, with no host input
+  assert.equal(s.boarding_seconds ?? null, null, 'no length preset sets a boarding time');
+  const left = (await one(`select extract(epoch from auto_next_at - now())::float8 s from arenas where id = $1`, [id])).s;
+  assert.ok(left > 1.5 && left <= 5, `boarding ends ${left}s after Start`);
+  const beat = a.overlay.boarding;
+  assert.ok(beat && new Date(beat.t1) - new Date(beat.t0) === 4000, 'every screen gets the boarding beat window');
+  await tick(id);
+  assert.equal((await A(id)).phase, 'boarding', 'not before its time');
+  await db.query(`select _shift_arena($1, interval '-5 seconds')`, [id]);
   await tick(id);
   assert.equal((await A(id)).phase, 'shuttle');
   await db.query(`update arenas set shuttle_arrive_at = now() - interval '1 second' where id = $1`, [id]);
@@ -207,8 +214,28 @@ test('two maps (and an empty third): the grand champion is revealed after both w
   await tick(arenas[0]);
   assert.equal((await one('select grand_revealed from events where id = $1', [ev.event_id])).grand_revealed, false, 'waits for map 2');
   await run(arenas[1]);
+  // the last map's results complete the event: the grand champion needs no further step
+  assert.equal((await one('select grand_revealed from events where id = $1', [ev.event_id])).grand_revealed, true);
   await db.query(`update arenas set auto_next_at = now() - interval '1 second' where id = $1`, [arenas[1]]);
   await tick(arenas[1]);
-  assert.equal((await one('select grand_revealed from events where id = $1', [ev.event_id])).grand_revealed, true);
   assert.equal((await A(arenas[1])).overlay.auto.label, 'Match complete');
+  // every projector: its own map's top 2, and the event's top 2 — nothing else
+  const top = (await db.query(`select number from teams where event_id = $1 and ready order by points desc, final_points desc, missions_completed desc, battle_wins desc, number limit 2`, [ev.event_id])).rows.map((r) => r.number);
+  for (const id of arenas) {
+    const sv = await call('spectator_state', (await A(id)).spectator_token);
+    assert.equal(sv.event.grand_revealed, true);
+    assert.deepEqual(sv.grand.map((g) => g.number), top);
+    assert.deepEqual(sv.grand.map((g) => g.rank), [1, 2]);
+    assert.equal(sv.podium.length, 2);
+    const own = (await db.query(`select number from teams where arena_id = $1 and ready order by points desc, final_points desc, missions_completed desc, battle_wins desc, number limit 2`, [id])).rows.map((r) => r.number);
+    assert.deepEqual(sv.podium.map((g) => g.number), own);
+  }
+  // a correction on one map takes the grand result back until that map locks again
+  await cmd(ev.token, arenas[0], 'unlock_results');
+  assert.equal((await one('select grand_revealed from events where id = $1', [ev.event_id])).grand_revealed, false);
+  assert.equal((await cmd(ev.token, arenas[0], 'lock_results')).ok, true);
+  assert.equal((await one('select grand_revealed from events where id = $1', [ev.event_id])).grand_revealed, true);
+  const steps = (await one(`select count(*)::int n from audit_log where arena_id = $1 and actor = 'autopilot' and action = 'finale_step'`, [arenas[0]])).n;
+  for (let i = 0; i < 3; i++) { await db.query(`update arenas set auto_next_at = now() - interval '1 second', last_tick_at = null where id = $1`, [arenas[0]]); await tick(arenas[0]); }
+  assert.equal((await one(`select count(*)::int n from audit_log where arena_id = $1 and actor = 'autopilot' and action = 'finale_step'`, [arenas[0]])).n, steps, 'a finished map logs nothing more');
 });
