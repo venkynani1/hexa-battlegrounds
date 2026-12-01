@@ -59,14 +59,16 @@ Only footage we have the right to publish may be committed.
   (unless the uploader's licence is one of the above and you can show it).
 - Clips with a stock-site watermark, or generated/"AI" footage presented as real.
 
-## Credit (fill in when a clip is added)
+## Credit
 
 ```
-File:      takeoff.mp4
-Title:     —
-Author:    —
-Source:    — (URL of the download page)
-Licence:   — (e.g. Pexels Licence / CC0 1.0 / CC BY 4.0)
-Retrieved: — (date)
-Changes:   trimmed to 8 s, scaled to 1280×720, audio removed (scripts/prep-takeoff-video.sh)
+Files:     takeoff.mp4 (16:9, projector), takeoff-portrait.mp4 (9:16, phones held upright), takeoff.jpg (poster)
+Content:   Boeing 777 take-off (IndiGo livery), portrait phone footage
+Source:    supplied by the event owner (a short-form social video); original author and licence not recorded
+Use:       approved by the event owner for an INTERNAL event only (1 Dec 2026)
+Changes:   8 s from 0.4 s, audio removed; 16:9 cut centred on a blurred copy of itself (scripts/prep-takeoff-video.sh)
 ```
+
+**Before any public or external use** (a public deployment, a recording that is shared outside the company,
+marketing), replace this clip with licence-clean footage as described above: its author and licence are unknown,
+and it shows an airline's branding prominently.
