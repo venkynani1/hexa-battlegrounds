@@ -1,6 +1,6 @@
 // Dev-only (/lab/world, not in production builds): the real 3D campus with a staged state, for screenshots of
 // specific moments — street level, interiors, lifts, free fall, canopy, the on-board flyover, an airdrop.
-// #shot=street|interior|lift|freefall|chute|board|drop|cars&q=low|balanced|high
+// #shot=street|interior|lift|freefall|chute|board|drop|cars|tower|arena&q=low|balanced|high&campus=coimbatore
 import { useEffect, useRef } from 'react';
 import { rpc } from '../lib/api';
 import type { MapData } from '../lib/game';
@@ -18,18 +18,23 @@ export default function WorldLab() {
       if (!alive || !ref.current) return;
       const now = Date.now();
       const at = (id: string, dx = 0, dy = 0) => { const l = map.locations.find((x) => x.id === id); return l ? [l.x + dx, l.y + dy] : [0.5, 0.5]; };
-      const city = campus === 'coimbatore';
-      const others: WorldSquad[] = (city ? [at('cbt_plaza', 0.004, 0.003), at('cbt_gate', -0.003), at('cbt_start'), at('cbt_d_lobby', 0, 0.01), at('cbt_kct')] : [[0.47, 0.6], [0.3, 0.62], [0.62, 0.56], [0.25, 0.56], [0.55, 0.8]]).map(([x, y], i) => ({ key: `r${i}`, number: i + 2, x, y, at: now, vx: i % 2 ? 0.004 : -0.003, vy: 0.002 }));
-      const home = city ? at(hp.get('at') || 'cbt_plaza', 0.006, 0.004) : [0.194, 0.79];
+      // both campuses share one layout: ids differ only by the cbt_ prefix
+      const pre = (map as any).campus === 'coimbatore' ? 'cbt_' : '';
+      const others: WorldSquad[] = [[0.47, 0.6], [0.3, 0.62], [0.62, 0.56], [0.25, 0.56], [0.55, 0.8]].map(([x, y], i) => ({ key: `r${i}`, number: i + 2, x, y, at: now, vx: i % 2 ? 0.004 : -0.003, vy: 0.002 }));
+      const home = hp.get('at') ? at(hp.get('at')!, 0.006, 0.004) : [0.194, 0.79];
+      const fin = map.locations.find((l) => l.id === `${pre}tr14`)!;
       const me = (o: Partial<WorldSquad>): WorldSquad => ({ key: 'me', number: 1, me: true, x: home[0], y: home[1], at: now, ...o });
       const st: Record<string, { s: WorldState; mode?: 'follow' | 'orbit'; yaw?: number; zoom?: number }> = {
         street: { s: { squads: [me({ foot: true, buggy: [0.21, 0.8] }), ...others] }, yaw: 0.35 },
-        interior: { s: { squads: [me({ foot: true, level: 1, bldg: 'eb2', x: 0.175, y: 0.69 })] }, yaw: -0.6, zoom: 1.2 },
-        lift: { s: { squads: [me({ foot: true, level: 0, bldg: 'eb2', x: 0.205, y: 0.695 })] }, yaw: 0.9 },
+        interior: { s: { squads: [me({ foot: true, level: 1, bldg: `${pre}eb2`, x: 0.175, y: 0.69 })] }, yaw: -0.6, zoom: 1.2 },
+        lift: { s: { squads: [me({ foot: true, level: 0, bldg: `${pre}eb2`, x: 0.205, y: 0.695 })] }, yaw: 0.9 },
+        // the finale building from the street, and the finale room on its own floor
+        tower: { s: { squads: [me({ foot: true, x: 0.47, y: 0.775 }), ...others] }, yaw: 0, zoom: 1.6 },
+        arena: { s: { squads: [me({ foot: true, level: fin.level || 0, bldg: fin.building!, x: fin.x + 0.02, y: fin.y + 0.03 })] }, yaw: -0.5, zoom: 1.2 },
         freefall: { s: { squads: [me({ chute: true, x: 0.47, y: 0.5, jumpAt: now - 600, landAt: now + 26000 }), ...others], plane: { a: [0.05, 0.5], b: [0.95, 0.5], t0: new Date(now - 30000).toISOString(), t1: new Date(now + 20000).toISOString() } } },
         chute: { s: { squads: [me({ chute: true, x: 0.47, y: 0.5, jumpAt: now - 14000, landAt: now + 9000 }), ...others] } },
         board: { s: { squads: [me({ hidden: true }), ...others], plane: { a: [0.02, 0.3], b: [0.98, 0.7], t0: new Date(now - 4000).toISOString(), t1: new Date(now + 60000).toISOString() } } },
-        drop: { s: { squads: others, airdrops: [{ key: 'd1', location: 'central_steps', tier: 'legendary' }] }, mode: 'orbit' },
+        drop: { s: { squads: others, airdrops: [{ key: 'd1', location: `${pre}central_steps`, tier: 'legendary' }] }, mode: 'orbit' },
         buggy: { s: { squads: [me({ x: 0.31, y: 0.585 }), { key: 'r9', number: 7, x: 0.325, y: 0.578, at: Date.now() }] }, yaw: 2.2, zoom: 0.55 },
         loot: { s: { squads: [me({ foot: true, x: 0.194, y: 0.80 })], pickups: ['gun_ar', 'gun_sniper', 'gun_shotgun', 'ammo_rifle', 'ammo_shell', 'vest3', 'vest2', 'helmet2', 'helmet3', 'jammer', 'medkit', 'shield']
           .map((k, i) => ({ id: k, k, x: 0.172 + (i % 6) * 0.009, y: 0.775 + Math.floor(i / 6) * 0.01, l: 0 })) }, yaw: 0, zoom: 0.8 },

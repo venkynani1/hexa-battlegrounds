@@ -187,8 +187,8 @@ async function passImage(m: Mem, photo: string): Promise<string> {
   g.fillStyle = '#1e8fd6'; g.fillRect(0, 0, W, 86); g.fillStyle = '#fff'; g.font = '800 38px system-ui'; g.fillText('✈ Hexaware Air', 36, 56);
   g.font = '700 22px system-ui'; g.textAlign = 'right'; g.fillText('BOARDING PASS', W - 330, 54); g.textAlign = 'left';
   g.save(); rr(g, W - 310, 110, 280, 210, 16); g.clip(); await drawCover(g, photo, W - 310, 110, 280, 210); g.restore();
-  g.fillStyle = '#142033'; g.font = '900 84px system-ui'; g.fillText('MAA', 36, 190); g.fillText(O.code, 470, 190);
-  g.font = '600 22px system-ui'; g.fillStyle = '#5b6b80'; g.fillText('Chennai', 40, 222); g.fillText(O.short, 474, 222);
+  g.fillStyle = '#142033'; g.font = '900 84px system-ui'; g.fillText(O.airportCode, 36, 190); g.fillText(O.code, 470, 190);
+  g.font = '600 22px system-ui'; g.fillStyle = '#5b6b80'; g.fillText(O.airportCity, 40, 222); g.fillText(O.short, 474, 222);
   g.font = '700 48px system-ui'; g.fillStyle = '#1e8fd6'; g.fillText('✈', 330, 178);
   const cells: [string, string][] = [['PASSENGER', m.me.name], ['FLIGHT', `HX 26${m.team.map || 1}`], ['SQUAD', `${m.team.number} · ${m.team.name}`], ['ROLE', m.me.role ? m.me.role.toUpperCase() : '—']];
   cells.forEach(([k, v], i) => {

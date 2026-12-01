@@ -80,7 +80,7 @@ export function PacingPanel({ d, token, refresh, arena }: { d: any; token: strin
             );
           })}
           <div style={{ position: 'absolute', left: `${((sched[3] ?? 50) / end) * 100}%`, right: 0, top: 0, height: 30, background: '#5a4500', padding: '4px 6px', fontSize: 11, overflow: 'hidden', whiteSpace: 'nowrap' }}>
-            <b>5</b> TR14 finale (host)
+            <b>5</b> Finale (host)
           </div>
           {elapsed !== null && elapsed <= end && <div style={{ position: 'absolute', left: `${(elapsed / end) * 100}%`, top: -4, height: 40, width: 3, background: '#3ef0ff', boxShadow: '0 0 8px #3ef0ff' }} title="Now" />}
           <div className="row between" style={{ position: 'absolute', top: 32, left: 0, right: 0, fontSize: 11 }} >

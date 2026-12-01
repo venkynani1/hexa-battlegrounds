@@ -86,7 +86,7 @@ const MESSAGES: Record<string, string> = {
   SEALED: 'Sealed by a lockdown — find another way.',
   DROP_OUTSIDE: 'Parachute onto open ground or a ground floor first.',
   NOTHING_HERE: 'Nothing to search on the stairs.',
-  HEXAVARSITY_NEVER_SEALS: 'Hexavarsity never seals — it hosts the finale.',
+  HEXAVARSITY_NEVER_SEALS: 'The finale building never seals — it hosts the finale.',
   NOTHING_LEFT_TO_SEAL: 'Every building that can seal is already sealed.',
   COOLDOWN: 'Weapon cooling down.',
   TARGET_PROTECTED: 'That squad has spawn protection.',

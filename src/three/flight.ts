@@ -79,7 +79,7 @@ export class FlightStage {
     roof.rotation.z = Math.PI / 2; roof.scale.set(1, 1, 0.4); roof.position.set(380, 22, -170); sc.add(roof);
     const tower = new THREE.Mesh(new THREE.CylinderGeometry(5, 7, 70, 10), new THREE.MeshStandardMaterial({ color: 0xe8e8e8 })); tower.position.set(700, 35, -120); sc.add(tower);
     const cab = new THREE.Mesh(new THREE.CylinderGeometry(11, 9, 9, 10), new THREE.MeshStandardMaterial({ color: 0x2a4a66, metalness: 0.5, roughness: 0.2 })); cab.position.set(700, 74, -120); sc.add(cab);
-    const sign = labelSprite('CHENNAI · MAA', '#0b2a4a', '#ffffff'); sign.position.set(380, 48, -140); sign.scale.set(120, 22, 1); sc.add(sign);
+    const sign = labelSprite(cbe ? 'COIMBATORE · CJB' : 'CHENNAI · MAA', '#0b2a4a', '#ffffff'); sign.position.set(380, 48, -140); sign.scale.set(120, 22, 1); sc.add(sign);
 
     // the city under the climb-out and cruise
     const texes = [cityTex(11), cityTex(57), cityTex(91)];
@@ -97,7 +97,7 @@ export class FlightStage {
       }
       sc.add(inst);
     }
-    // OMR: the road to Siruseri
+    // the road to the campus (Siruseri: OMR; Coimbatore: Avinashi Road / Sathy Road)
     const road = new THREE.Mesh(new THREE.PlaneGeometry(5000, 16), new THREE.MeshLambertMaterial({ color: 0x55585e }));
     road.rotation.x = -Math.PI / 2; road.position.set(2900, 0.4, 140); sc.add(road);
 

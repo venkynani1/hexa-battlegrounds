@@ -14,7 +14,7 @@ import { buzz, sfx } from '../lib/sound';
 import { Countdown, HpBar, Sheet, toast } from '../components/ui';
 import CampusMap, { SHORT } from '../components/CampusMap';
 import BigMap from './BigMap';
-import { fmtDist } from '../lib/campus';
+import { fmtDist, opsOf } from '../lib/campus';
 import type { WorldScene, WorldState } from '../three/world';
 import { addCapture, memKey } from '../lib/memories';
 
@@ -211,7 +211,7 @@ function MiniMap({ map, me, yaw, squads, zone, red, drops, marker, onClick, over
   const cur = zone?.cur; const nxt = zone?.next;
   // the minimap is a local view: about a third of the campus around the squad
   setLayout((map as any).campus);
-  const span = (map as any).campus === 'coimbatore' ? 0.14 : 0.36;
+  const span = 0.36;
   const cx = me ? Math.max(span / 2, Math.min(1 - span / 2, me[0])) : 0.5; const cy = me ? Math.max(span / 2, Math.min(1 - span / 2, me[1])) : 0.5;
   const vb = `${cx - span / 2} ${cy - span / 2} ${span} ${span}`;
   const k = span / 1.04; // stroke / marker scale vs the full map
@@ -222,7 +222,6 @@ function MiniMap({ map, me, yaw, squads, zone, red, drops, marker, onClick, over
           <mask id="mm-safe"><rect x="-1" y="-1" width="3" height="3" fill="white" />{cur && <circle cx={cur[0]} cy={cur[1]} r={cur[2]} fill="black" />}</mask>
         </defs>
         <rect x="-1" y="-1" width="3" height="3" fill="#4f7f3c" />
-        {(map as any).campus === 'coimbatore' && <image href="/maps/cbe/base.webp" x={0} y={0} width={1} height={1} preserveAspectRatio="none" />}
         <>
         {ROADS.map((r: any, i: number) => <polyline key={i} points={r.pts.map((p: number[]) => p.join(',')).join(' ')} fill="none" stroke="#9aa0a6" strokeWidth={r.w} strokeLinejoin="round" />)}
         {LOTS.map((l: any) => <rect key={l.id} x={l.x0} y={l.y0} width={l.x1 - l.x0} height={l.y1 - l.y0} fill="#5d636b" />)}</>
@@ -768,16 +767,16 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
     : s.team.state === 'recovery' ? { tone: 'bad', text: 'Squad down — solve the recovery puzzle' }
     : red && msUntil(red.at) > 0 ? { tone: 'warn', text: <>💥 Red zone strike in <Countdown to={red.at} /></> }
     : s.arena.phase === 'finale' && auto?.at && auto.label !== 'Round ends' && msUntil(auto.at) > 0 ? { tone: 'warn', text: <>Next: {auto.label} in <Countdown to={auto.at} /></> }
-    : s.arena.phase === 'finale' ? { tone: 'warn', text: `Finale in ${(map as any).campus === 'coimbatore' ? 'Tower D · 5th floor' : 'Training Room 14'} — open the mission` }
+    : s.arena.phase === 'finale' ? { tone: 'warn', text: `Finale in ${opsOf((map as any).campus).final} — open the mission` }
     : inPlane && !overCampus && msUntil(plane?.t0) > -60000 ? { tone: 'info', text: '✈ Approaching Hexaware — get ready to jump' }
     : inPlane ? { tone: 'warn', text: <>🪂 {isCaptain ? 'Press JUMP when you like the spot below' : 'Your captain decides when to jump'} · auto-jump in <Countdown to={new Date(planeLeaves).toISOString()} /></> }
     : chute ? { tone: 'info', text: <>🪂 {isCaptain ? 'Steer with the joystick' : 'Falling'} · touchdown in <Countdown to={s.team.land_at} /></> }
     : zn.shrinking && outside ? { tone: 'bad', text: <>☢ The zone is closing in — {zoneRaw?.dps ?? 1} HP/s outside!</>, arrow: zoneArrow }
     : nextLock && msUntil(nextLock.at) > 0 ? { tone: 'warn', text: <>🚨 {floorName(nextLock.n, nextLock.l)} seals in <Countdown to={nextLock.at} /></> }
-    : s.arena.phase === 'play' && auto?.label === 'Finale' && auto.at && msUntil(auto.at) > 0 && msUntil(auto.at) < 120_000 ? { tone: 'warn', text: <>🏁 Finale in Training Room 14 in <Countdown to={auto.at} /></> }
+    : s.arena.phase === 'play' && auto?.label === 'Finale' && auto.at && msUntil(auto.at) > 0 && msUntil(auto.at) < 120_000 ? { tone: 'warn', text: <>🏁 Finale in {opsOf((map as any).campus).final} in <Countdown to={auto.at} /></> }
     : zn.shrinking ? { tone: 'zone', text: <>☢ Zone closing · <Countdown to={new Date(zn.until!).toISOString()} /> · run to the white circle</> }
     : zoneWarn ? { tone: 'zone', text: <>Safe zone shrinks in <Countdown to={zone.next_at} /> · white circle = next zone</> }
-    : onFoot && s.team.vehicle === 'none' && level === 0 && !inB && buggy && s.arena.phase === 'play' ? { tone: 'info', text: <>🚙 {(map as any).campus === 'coimbatore' ? `Your buggy ${s.team.number} is close by` : `Walk to the parking yard — buggy ${s.team.number} waits`} · {fmtDist(buggyDist, (map as any).campus)}</>, arrow: Math.atan2(buggy[0] - myXY[0], -(buggy[1] - myXY[1])) - (me.current.yaw || 0) }
+    : onFoot && s.team.vehicle === 'none' && level === 0 && !inB && buggy && s.arena.phase === 'play' ? { tone: 'info', text: <>🚙 Walk to the parking yard — buggy {s.team.number} waits · {fmtDist(buggyDist, (map as any).campus)}</>, arrow: Math.atan2(buggy[0] - myXY[0], -(buggy[1] - myXY[1])) - (me.current.yaw || 0) }
     : null;
   const travelDest = s.team.state === 'traveling' && s.team.travel_to ? map?.locations.find((l) => l.id === s.team.travel_to) : null;
   primaryRef.current = primary;

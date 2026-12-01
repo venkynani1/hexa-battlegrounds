@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapData, TIER_COLOR } from '../lib/game';
 import { serverTime, useNow } from '../lib/time';
+import { baseId, CBE_SHORT, CBE_BUILDING_SHORT } from '../lib/layout';
 
 const S = 1000;
 const BUILDING_NAMES: Record<string, string> = {
@@ -26,7 +27,10 @@ export const SHORT: Record<string, string> = {
   helipad: 'Helipad', solar: 'Solar Farm', water_tower: 'Water Tower', park_sw: 'SW Parking', park_se: 'SE Parking', park_dc: 'DC Parking',
   bus_bay: 'Bus Bay', lotus_pond: 'Lotus Pond',
 };
-export const fullName = (n: string) => n.replace(' — Final Battleground', '');
+// Operation Coimbatore: the same places under their Coimbatore names (ids prefixed cbt_, content/cbe-campus.mjs)
+Object.assign(SHORT, CBE_SHORT);
+Object.assign(BUILDING_NAMES, CBE_BUILDING_SHORT);
+export const fullName = (n: string) => n.replace(/ — .*$/, '');
 
 export type MapSquad = {
   number: number; location?: string | null; travel_from?: string | null; travel_to?: string | null;
@@ -285,14 +289,14 @@ export default function CampusMap({
   // ── label placement with collision avoidance ─────────────────────────────
   const majorKinds = new Set(['building', 'gate', 'amenity', 'sports', 'hub', 'start']);
   const myLoc = from || squads.find((s) => s.me)?.location;
-  const radiusOf = (l: (typeof locs)[0]) => (l.id === 'tr14' ? 14 : majorKinds.has(l.kind) ? 10.5 : 7) * rs;
+  const radiusOf = (l: (typeof locs)[0]) => (baseId(l.id) === 'tr14' ? 14 : majorKinds.has(l.kind) ? 10.5 : 7) * rs;
   const labelsOut = useMemo(() => {
     if (!show.labels) return [];
     const nodes: Box[] = locs.map((l) => { const r = radiusOf(l) + 2; return { x: l.x * S - r, y: l.y * S - r, w: r * 2, h: r * 2 }; });
     const placed: Box[] = [];
     const out: { id: string; text: string; x: number; y: number; fs: number; strong: boolean }[] = [];
     const prio = (l: (typeof locs)[0]) =>
-      l.id === selected ? 100 : l.id === myLoc ? 95 : l.id === 'tr14' ? 90 : reachable?.has(l.id) ? 70
+      l.id === selected ? 100 : l.id === myLoc ? 95 : baseId(l.id) === 'tr14' ? 90 : reachable?.has(l.id) ? 70
         : l.kind === 'building' ? 60 : l.kind === 'amenity' || l.kind === 'hub' ? 50 : l.kind === 'gate' ? 45 : l.kind === 'sports' ? 40 : 10;
     const cands = locs
       .filter((l) => l.x * S >= vis.x0 - 20 && l.x * S <= vis.x1 + 20 && l.y * S >= vis.y0 - 20 && l.y * S <= vis.y1 + 20)
@@ -353,7 +357,6 @@ export default function CampusMap({
           <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
         </defs>
         <g transform={transform}>
-          {(map as any).campus === 'coimbatore' && <image href="/maps/cbe/base.webp" x={0} y={0} width={S} height={S} opacity={0.55} preserveAspectRatio="none" />}
           {/* campus ground + roads */}
           <rect x={30} y={30} width={S - 60} height={S - 60} rx={40} fill="rgba(62,165,255,0.03)" stroke="rgba(110,170,255,0.25)" strokeWidth={3} strokeDasharray="14 10" />
           {showStart && <path d={`M ${S / 2} ${S * 0.93} L ${S / 2} ${S * 1.07}`} stroke="rgba(255,194,61,0.5)" strokeWidth={14} strokeLinecap="round" />}
@@ -410,7 +413,7 @@ export default function CampusMap({
             const r = radiusOf(l);
             const reach = reachable?.has(l.id);
             const x = l.x * S; const y = l.y * S;
-            const fill = !l.enabled ? '#334' : danger ? '#ff4d5e' : l.id === 'tr14' ? '#ffc23d' : warn ? '#ff8a3d'
+            const fill = !l.enabled ? '#334' : danger ? '#ff4d5e' : baseId(l.id) === 'tr14' ? '#ffc23d' : warn ? '#ff8a3d'
               : l.tags.includes('market') || l.tags.includes('healing') ? '#5dff9e' : l.tags.includes('airdrop') ? '#b07cff'
               : majorKinds.has(l.kind) ? '#3ea5ff' : '#8fc3ff';
             const shape = l.kind === 'gate' ? 'hex' : l.kind === 'sports' ? 'tri' : l.kind === 'amenity' || l.kind === 'hub' ? 'diamond' : l.kind === 'building' ? 'square' : 'circle';
@@ -423,7 +426,7 @@ export default function CampusMap({
                 {selected === l.id && <circle cx={x} cy={y} r={r + 11} fill="none" stroke="#fff" strokeWidth={2.5} />}
                 <Marker shape={shape} x={x} y={y} r={r} fill={fill} dim={!l.enabled} />
                 {l.kind === 'gate' && <text x={x} y={y + 4 * rs} textAnchor="middle" fontSize={11 * rs} fontWeight={800} fill="#04101f">G</text>}
-                {l.id === 'tr14' && <text x={x} y={y + 4 * rs} textAnchor="middle" fontSize={11 * rs} fontWeight={800} fill="#1a1200">14</text>}
+                {baseId(l.id) === 'tr14' && <text x={x} y={y + 4 * rs} textAnchor="middle" fontSize={11 * rs} fontWeight={800} fill="#1a1200">{l.id === 'tr14' ? '14' : '5'}</text>}
                 <circle cx={x} cy={y} r={Math.max(22, r + 10)} fill="transparent" />
               </g>
             );
@@ -473,7 +476,7 @@ export default function CampusMap({
         </g>
       </svg>
       <div className="map-legend" aria-hidden>
-        <span className="chip"><span className="dot" style={{ background: '#ffc23d' }} />You · TR14</span>
+        <span className="chip"><span className="dot" style={{ background: '#ffc23d' }} />You · {SHORT[locs.find((l) => baseId(l.id) === 'tr14')?.id || 'tr14']}</span>
         {zoneStage > 0 && <span className="chip"><span className="dot" style={{ background: '#3ef0ff' }} />Safe zone</span>}
         {zoneWarning && <span className="chip warn"><span className="dot" style={{ background: '#ff8a3d' }} />Next zone</span>}
         {zoneStage > 0 && <span className="chip bad"><span className="dot" style={{ background: '#ff4d5e' }} />Danger</span>}

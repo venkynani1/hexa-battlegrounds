@@ -1,8 +1,15 @@
 // Operation Coimbatore challenge bank. Every challenge needs all three phones (Scout, Decoder, Intel see different
-// parts; the Captain submits). Answers are computed from the map's own OpenStreetMap coordinates or from code that
-// is executed here, and the few general-knowledge facts used are long-established public facts (listed in FACTS).
+// parts; the Captain submits). Answers are computed from the places of the Coimbatore map (content/cbe-campus.mjs —
+// the Siruseri layout with Coimbatore names) or from code that is executed here, and the few general-knowledge facts
+// used are long-established public facts (listed in FACTS).
 // Tagged `coimbatore`: these never appear at Siruseri events. Run directly to print and self-check every answer.
-import { NODE_INFO, km } from './coimbatore.mjs';
+import { LOCATIONS, FORBIDDEN } from './cbe-campus.mjs';
+
+const METRES = 1600; // the map is drawn as a 1.6 km campus
+// open-ground places of the map: id (without the cbt_ prefix), name, uv = [x east, y south] in 0..1
+const NODE_INFO = LOCATIONS.filter((l) => !l[2] && l[6] !== 'start')
+  .map((l) => ({ id: l[0].replace(/^cbt_/, ''), name: l[1].replace(/\s*\(.*\)$/, ''), uv: [l[4], l[5]] }));
+const metres = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) * METRES;
 
 const norm = (s) => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 function rng(seed) {
@@ -25,6 +32,7 @@ function add(t) {
   for (const p of tpl.parts) for (const role of ['scout', 'decoder', 'intel'])
     if (p.accept[0].length >= 4 && norm(tpl.clues[role].body).includes(p.accept[0]) && !t.answerVisibleOk) throw new Error(`${tpl.id}: ${role} clue shows the answer ${p.accept[0]}`);
   if (T.find((x) => x.id === tpl.id)) throw new Error(`duplicate ${tpl.id}`);
+  if (FORBIDDEN.test(JSON.stringify(tpl))) throw new Error(`${tpl.id} uses Siruseri vocabulary`);
   T.push(tpl);
 }
 
@@ -39,25 +47,27 @@ const COMPASS8 = ['NORTH', 'NORTHEAST', 'EAST', 'SOUTHEAST', 'SOUTH', 'SOUTHWEST
 const compass8 = (deg) => COMPASS8[Math.round(deg / 45) % 8];
 const SHORT8 = { NORTH: 'N', NORTHEAST: 'NE', EAST: 'E', SOUTHEAST: 'SE', SOUTH: 'S', SOUTHWEST: 'SW', WEST: 'W', NORTHWEST: 'NW' };
 
-// ───────── 1 · Drone Bearing — which way to fly (computed from OSM coordinates) ─────────
+// ───────── 1 · Drone Bearing — which way to fly (computed from the map's coordinates) ─────────
+// every pair is within 8° of a compass point, so the answer is never a coin toss
 const BEARING_PAIRS = [
-  ['cb_tower_d', 'cb_marudhamalai'], ['cb_gandhipuram', 'cb_tower_d'], ['cb_ukkadam', 'cb_airport'], ['cb_prozone', 'cb_karamadai'],
-  ['cb_rspuram', 'cb_sulur'], ['cb_kalapatti', 'cb_thudiyalur'], ['cb_junction', 'cb_kovilpalayam'], ['cb_tidel', 'cb_perur'],
-  ['cb_annur', 'cb_podanur'], ['cb_vadavalli', 'cb_neelambur'],
+  ['fountain', 'gate_3'], ['central_steps', 'helipad'], ['gate_2', 'gate_3'], ['gate_3', 'water_tower'],
+  ['gate_4', 'solar'], ['helipad', 'lotus_pond'], ['park_sw', 'shuttle_court'], ['solar', 'water_tower'],
+  ['cricket', 'fountain'], ['shuttle_court', 'park_se'],
 ];
 function droneBearing(i, kind) {
   const [a, b] = BEARING_PAIRS[i].map(node);
   const dir = compass8(bearing(a, b));
+  if (Math.abs(bearing(a, b) - Math.round(bearing(a, b) / 45) * 45) > 8) throw new Error(`bearing ${a.id} → ${b.id} is ambiguous`);
   const r = rng(61000 + i * 17);
-  const decoys = shuffle(r, NODE_INFO.filter((n) => n.id !== a.id && n.id !== b.id && n.id !== 'cb_airport')).slice(0, 3);
+  const decoys = shuffle(r, NODE_INFO.filter((n) => n.id !== a.id && n.id !== b.id)).slice(0, 3);
   const listed = shuffle(r, [b, ...decoys]);
   add({
-    id: `cbe-${kind}-bearing-${i}`, family: 'cbe_bearing', kind, tags: ['observation', 'transmission', 'public', `region_${a.region}`],
+    id: `cbe-${kind}-bearing-${i}`, family: 'cbe_bearing', kind, tags: ['observation', 'transmission', 'public'],
     title: 'Drone Bearing', difficulty: 2, category: 'coimbatore',
     objective: 'Your drone must fly straight to the target. Work out the compass direction from your position to it.',
     clues: {
       scout: { title: 'Where you are', body: `Your squad is hovering over ${a.name}.` , big: true },
-      decoder: { title: 'Grid positions (km east, km south of the map centre)', body: [a, ...listed].map((n) => `${n.name.padEnd(30)} ${((n.uv[0] - 0.5) * 56).toFixed(1)} E · ${((n.uv[1] - 0.5) * 56).toFixed(1)} S`).join('\n') + '\n\nNorth is up. Answer with one of the 8 compass directions (N, NE, E, SE, S, SW, W, NW).', mono: true },
+      decoder: { title: 'Grid positions (metres east, metres south of the map centre)', body: [a, ...listed].map((n) => `${n.name.padEnd(30)} ${Math.round((n.uv[0] - 0.5) * METRES)} E · ${Math.round((n.uv[1] - 0.5) * METRES)} S`).join('\n') + '\n\nNorth is up. Answer with one of the 8 compass directions (N, NE, E, SE, S, SW, W, NW).', mono: true },
       intel: { title: 'Target', body: `HQ says: the supply cache is at ${b.name}.` },
     },
     parts: [{ label: 'Direction', accept: [dir, SHORT8[dir]] }],
@@ -67,28 +77,28 @@ function droneBearing(i, kind) {
   });
 }
 
-// ───────── 2 · Convoy Distance — sum the legs (straight-line km between OSM points) ─────────
+// ───────── 2 · Convoy Distance — sum the legs (straight-line metres between places on the map) ─────────
 const ROUTES = [
-  ['cb_saravanampatti', 'cb_prozone', 'cb_ganapathy'], ['cb_gandhipuram', 'cb_rspuram', 'cb_ukkadam'], ['cb_tidel', 'cb_funmall', 'cb_singanallur'],
-  ['cb_thudiyalur', 'cb_kgisl_tech', 'cb_tower_d'], ['cb_vadavalli', 'cb_saibaba', 'cb_gandhipuram'], ['cb_codissia', 'cb_kalapatti', 'cb_kovilpalayam'],
-  ['cb_junction', 'cb_valankulam', 'cb_nehru_park'], ['cb_perur', 'cb_kovaipudur', 'cb_podanur'],
+  ['gate_1', 'fountain', 'gate_3'], ['gate_4', 'water_tower', 'cricket'], ['helipad', 'solar', 'gate_2'],
+  ['park_sw', 'central_steps', 'amphitheatre'], ['lotus_pond', 'bus_bay', 'park_se'], ['cricket', 'fountain', 'shuttle_court'],
+  ['gate_2', 'pickleball', 'park_sw'], ['gate_3', 'amphitheatre', 'park_dc'],
 ];
 function convoy(i, kind) {
   const [a, b, c] = ROUTES[i].map(node);
-  const d1 = km(a.uv, b.uv); const d2 = km(b.uv, c.uv); const total = Math.round(d1 + d2);
-  const speed = pick(rng(62000 + i), [30, 40, 60]); const mins = Math.ceil(((d1 + d2) / speed) * 60);
+  const d1 = Math.round(metres(a.uv, b.uv)); const d2 = Math.round(metres(b.uv, c.uv));
+  const speed = pick(rng(62000 + i), [4, 5, 8]); const secs = Math.ceil((d1 + d2) / speed);
   add({
-    id: `cbe-${kind}-convoy-${i}`, family: 'cbe_convoy', kind, tags: ['public', 'market', 'transmission', `region_${a.region}`],
+    id: `cbe-${kind}-convoy-${i}`, family: 'cbe_convoy', kind, tags: ['public', 'market', 'transmission'],
     title: 'Convoy Route', difficulty: 2, category: 'maths',
-    objective: 'A supply convoy runs a two-leg route across Coimbatore. How long does the trip take, in whole minutes?',
+    objective: 'A supply buggy runs a two-leg route across the Coimbatore campus. How long does the trip take, in whole seconds?',
     clues: {
-      scout: { title: 'Leg 1 (straight line)', body: `${a.name} → ${b.name}: ${d1.toFixed(1)} km` },
-      decoder: { title: 'Leg 2 (straight line)', body: `${b.name} → ${c.name}: ${d2.toFixed(1)} km` },
-      intel: { title: 'Convoy speed', body: `The convoy averages ${speed} km/h. Round the total time UP to whole minutes.` },
+      scout: { title: 'Leg 1 (straight line)', body: `${a.name} → ${b.name}: ${d1} m` },
+      decoder: { title: 'Leg 2 (straight line)', body: `${b.name} → ${c.name}: ${d2} m` },
+      intel: { title: 'Buggy speed', body: `The buggy averages ${speed} metres per second. Round the total time UP to whole seconds.` },
     },
-    parts: [{ label: 'Minutes', accept: [String(mins)] }],
-    hint: 'Add both legs, divide by the speed, times 60, round up.',
-    explanation: `${d1.toFixed(1)} + ${d2.toFixed(1)} = ${(d1 + d2).toFixed(1)} km (~${total} km) at ${speed} km/h = ${mins} min`,
+    parts: [{ label: 'Seconds', accept: [String(secs)] }],
+    hint: 'Add both legs, divide by the speed, round up.',
+    explanation: `${d1} + ${d2} = ${d1 + d2} m at ${speed} m/s = ${secs} s`,
   });
 }
 
@@ -98,9 +108,8 @@ const caesar = (w, k) => w.replace(/[A-Z]/g, (ch) => String.fromCharCode(((ch.ch
 function cipher(i, kind) {
   const r = rng(63000 + i * 13);
   const word = CIPHER_WORDS[i]; const k = int(r, 3, 9);
-  const region = NODE_INFO.find((n) => norm(n.name).startsWith(word))?.region || 'city';
   add({
-    id: `cbe-${kind}-cipher-${i}`, family: 'cbe_cipher', kind, tags: ['access', 'transmission', 'office', `region_${region}`],
+    id: `cbe-${kind}-cipher-${i}`, family: 'cbe_cipher', kind, tags: ['access', 'transmission', 'office'],
     title: 'Intercepted Place Name', difficulty: 1, category: 'logic',
     objective: 'A rival squad radioed where they are heading — in code. Decode the Coimbatore place name.',
     clues: {
@@ -133,7 +142,7 @@ function codeOut(i, kind) {
   const ans = String(c.run(n));
   const [first, ...rest] = c.code.replace(/\{N\}/g, '■').split('\n');
   add({
-    id: `cbe-${kind}-code-${i}`, family: 'cbe_code', kind, tags: ['testing', 'learning', 'office', 'region_it'],
+    id: `cbe-${kind}-code-${i}`, family: 'cbe_code', kind, tags: ['testing', 'learning', 'office'],
     title: `Code Output · ${c.lang}`, difficulty: 2, category: 'coding',
     objective: 'The terminal at this node prints the unlock code. Put the program together and work out what it prints.',
     clues: {
@@ -160,13 +169,13 @@ const TRIADS = [
   [['Coimbatore is the "Manchester of South ____"', 'INDIA'], ['Marudhamalai temple is dedicated to Lord ____', 'MURUGAN'], ['The river that flows through Coimbatore', 'NOYYAL']],
   [['Height of the Adiyogi statue, in feet', '112'], ['Last three digits of Saravanampatti\'s PIN code (6410__ _)', '035'], ['How many towers before D: A, B, C → count them', '3']],
   [['The mountain railway to Ooty starts at this town', 'METTUPALAYAM'], ['Inventor G. D. ____ was from Coimbatore', 'NAIDU'], ['Coimbatore\'s airport code', 'CJB']],
-  [['Number of letters in COIMBATORE', '10'], ['Floor of the Hexaware office in Tower D', '5'], ['Number of safe-zone stages before the 5th-floor finale', '5']],
+  [['Number of letters in COIMBATORE', '10'], ['Floor of the Hexaware office in Tower D', '5'], ['Number of safe-zone stages before the Floor 5 finale', '5']],
   [['Coimbatore district borders which state to the west?', 'KERALA'], ['PSG College of Technology is in which Coimbatore area? (P________)', 'PEELAMEDU'], ['Siruvani is famous for its drinking ____', 'WATER']],
 ];
 function triad(i, kind) {
   const [s, d, n] = TRIADS[i];
   add({
-    id: `cbe-${kind}-triad-${i}`, family: 'cbe_triad', kind, tags: ['public', 'social', 'learning', 'region_city'],
+    id: `cbe-${kind}-triad-${i}`, family: 'cbe_triad', kind, tags: ['public', 'social', 'learning'],
     title: 'Kovai Triad', difficulty: 1, category: 'general knowledge', relay: false,
     objective: 'Each phone holds one Coimbatore question. Answer all three — the captain enters them in order.',
     clues: {
@@ -191,7 +200,7 @@ function cricket(i, kind) {
   const wickets = overs.flat().filter((b) => b === 'W').length;
   const need = Math.max(0, target - runs);
   add({
-    id: `cbe-${kind}-cricket-${i}`, family: 'cbe_cricket', kind, tags: ['sports', 'public', 'region_south'],
+    id: `cbe-${kind}-cricket-${i}`, family: 'cbe_cricket', kind, tags: ['sports', 'public'],
     title: 'Kovai Kings Chase', difficulty: 2, category: 'cricket',
     objective: 'The Kovai Kings are chasing. After these three overs, how many runs do they still need, and how many wickets have fallen?',
     clues: {
@@ -205,7 +214,7 @@ function cricket(i, kind) {
   });
 }
 
-// ───────── 7 · Tower D Booking — corporate scheduling on the 5th floor ─────────
+// ───────── 7 · Tower D Booking — corporate scheduling on Floor 5 ─────────
 function booking(i, kind) {
   const r = rng(66000 + i * 23);
   const rooms = ['Noyyal', 'Siruvani', 'Nilgiri', 'Kovai'];
@@ -218,9 +227,9 @@ function booking(i, kind) {
   if (!best) { cap[rooms[0]] = 16; busy[rooms[0]] = busy[rooms[0]].filter((s) => s !== '15:00'); best = `${rooms[0]} 15:00`; for (const s of slots) { if (s < notBefore) continue; let f = null; for (const m of rooms) if (cap[m] >= need && !busy[m].includes(s)) { f = `${m} ${s}`; break; } if (f) { best = f; break; } } }
   const [room, time] = best.split(' ');
   add({
-    id: `cbe-${kind}-booking-${i}`, family: 'cbe_booking', kind, tags: ['office', 'boardroom', 'region_it'],
-    title: 'Tower D · 5th Floor Booking', difficulty: 2, category: 'corporate',
-    objective: 'Book the earliest meeting room on the 5th floor that fits the whole team. Rooms are checked in the order listed.',
+    id: `cbe-${kind}-booking-${i}`, family: 'cbe_booking', kind, tags: ['office', 'boardroom'],
+    title: 'Tower D · Floor 5 Booking', difficulty: 2, category: 'corporate',
+    objective: 'Book the earliest meeting room on Floor 5 of Tower D that fits the whole team. Rooms are checked in the order listed.',
     clues: {
       scout: { title: 'Room calendar (busy slots)', body: rooms.map((m) => `${m.padEnd(9)} busy ${busy[m].sort().join(', ')}`).join('\n'), mono: true },
       decoder: { title: 'Room sizes', body: rooms.map((m) => `${m.padEnd(9)} seats ${cap[m]}`).join('\n') + `\n\nSlots: ${slots.join(', ')}`, mono: true },
@@ -234,10 +243,10 @@ function booking(i, kind) {
 }
 
 // ───────── 8 · Lake Signal — airdrop crate code (computed) ─────────
-const LAKES = ['cb_ukkadam', 'cb_valankulam', 'cb_singanallur', 'cb_kumaraswamy', 'cb_perur', 'cb_sulur', 'cb_vedampatti'];
+const LAKES = ['Ukkadam Lake', 'Valankulam Lake', 'Singanallur Lake', 'Kumaraswamy Lake', 'Perur Lake', 'Sulur Lake', 'Vedampatti Lake'];
 function lakeSignal(i, kind) {
   const r = rng(67000 + i * 11);
-  const lake = node(LAKES[i % LAKES.length]);
+  const lake = { name: LAKES[i % LAKES.length] };
   const colours = ['RED', 'BLUE', 'GREEN', 'YELLOW', 'WHITE'];
   const key = Object.fromEntries(shuffle(r, [1, 2, 3, 4, 5, 6, 7, 8, 9]).slice(0, 5).map((d, k) => [colours[k], d]));
   const strip = Array.from({ length: 6 }, () => pick(r, colours));
@@ -245,7 +254,7 @@ function lakeSignal(i, kind) {
   const used = strip.filter((_, k) => (odd ? k % 2 === 0 : k % 2 === 1));
   const code = used.map((c) => key[c]).join('');
   add({
-    id: `cbe-${kind}-lake-${i}`, family: 'cbe_lake', kind, tags: ['airdrop', 'observation', `region_${lake.region}`],
+    id: `cbe-${kind}-lake-${i}`, family: 'cbe_lake', kind, tags: ['airdrop', 'observation'],
     title: `${lake.name} Beacon`, difficulty: 2, category: 'logic',
     objective: `A supply crate splashed down by ${lake.name}. Its beacon lights spell the lock code.`,
     clues: {
