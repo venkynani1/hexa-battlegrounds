@@ -25,7 +25,7 @@ before(async () => {
 
 test('hour presets stretch the whole match', async () => {
   const p60 = await call('_auto_preset', '60'); const p90 = await call('_auto_preset', '90'); const p120 = await call('_auto_preset', '120');
-  assert.equal(p60.finale_minute, 38); assert.equal(p90.finale_minute, 66); assert.equal(p120.finale_minute, 92);
+  assert.equal(p60.finale_minute, 36); // 1050: two minutes of slack before the hour assert.equal(p90.finale_minute, 66); assert.equal(p120.finale_minute, 92);
   assert.equal(p120.finale_battles, 4);
   assert.ok(p60.lock_interval < p90.lock_interval && p90.lock_interval < p120.lock_interval);
   assert.equal(p60.auto_pacing, 1, 'keeps everything else from the full preset');

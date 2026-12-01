@@ -43,13 +43,13 @@ test('one map for everyone: 120 players start together on a single map', async (
   await db.query(`update players p set role = r.role from (select id, (array['captain','scout','decoder','intel'])[row_number() over (partition by team_id order by joined_at)] as role
     from players where team_id in (select id from teams where arena_id = $1)) r where r.id = p.id`, [arena]);
   const st = (await one(`select settings from events where code = 'BIG1'`)).settings;
-  assert.equal(st.finale_minute, 38, 'the 1-hour preset applies');
+  assert.equal(st.finale_minute, 36, 'the 1-hour preset applies');
 });
 
 test('loot is scattered and scales with the squads on the map', async () => {
   await call('_spawn_pickups', arena);
   const c = Object.fromEntries((await all(`select kind, count(*)::int n from pickups where arena_id = $1 and taken_at is null group by kind`, [arena])).map((r) => [r.kind, r.n]));
-  assert.equal(c.medkit, 48, '24 per 15 squads × 2');
+  assert.ok(c.medkit >= 72, `36 per 15 squads × 2, plus crates beside the places (got ${c.medkit})`); // 1050: half as much loot again
   for (const k of ['ammo_light', 'ammo_rifle', 'ammo_shell', 'gun_smg', 'gun_shotgun', 'gun_ar', 'gun_sniper', 'vest1', 'vest3', 'helmet2', 'jammer']) assert.ok(c[k] > 0, `${k} on the map`);
   const up = await one(`select count(*)::int n from pickups where arena_id = $1 and kind = 'vest3' and level = 0 and bldg is null and not exists (select 1 from buildings b where x between b.x0 and b.x1 and y between b.y0 and b.y1)`, [arena]);
   assert.ok(up.n <= 2, 'level-3 vests lie in or by buildings');
@@ -80,7 +80,7 @@ test('armour cuts gunfire damage, not zone damage', async () => {
   assert.equal((await one(`select hp from teams where id = $1`, [t])).hp, 84);
 });
 
-test('shots use ammo; an empty gun falls back to the pistol; a knockout pays 100 and drops a death box', async () => {
+test('shots use ammo; an empty gun falls back to the pistol; a knockout pays 60 and drops a death box', async () => {
   const [A, B] = [teams[0], teams[2]];
   await db.query(`update arenas set phase = 'play', match_phase = 2, paused = false where id = $1`, [arena]);
   await db.query(`update teams set dropped = true, state = 'idle', level = 0, bldg = null, protected_until = null, pos_at = now() - interval '5 seconds', vel_x = 0, vel_y = 0 where id in ($1, $2)`, [A.id, B.id]);
@@ -94,12 +94,12 @@ test('shots use ammo; an empty gun falls back to the pistol; a knockout pays 100
   let r; let k = 0;
   do { await db.query(`update players set shot_at = null, reload_until = null where team_id = $1`, [A.id]); r = await call('squad_fire', myTok, B.id); k++; } while (!r.knocked && k < 40);
   assert.equal(r.knocked, true, 'knocked out');
-  assert.equal(r.elimination.points, 100);
+  assert.equal(r.elimination.points, 60); // 1050
   const after = (await one(`select qty from inventory where team_id = $1 and item_id = 'ammo_rifle'`, [A.id])).qty;
   assert.equal(before - after, k, 'one round per shot');
   const box = await all(`select kind from pickups where arena_id = $1 and taken_at is null and abs(x - 0.31) < 0.01 and abs(y - 0.62) < 0.01 and kind in ('ammo_rifle','ammo_light','medkit')`, [arena]);
   assert.ok(box.length >= 3, 'death box on the ground');
-  assert.ok((await one(`select points from teams where id = $1`, [A.id])).points >= 100);
+  assert.ok((await one(`select points from teams where id = $1`, [A.id])).points >= 60); // 1050: a knockout pays 60
   // empty the rifle ammo: the squad fires the pistol
   await db.query(`update inventory set qty = 0 where team_id = $1 and item_id = 'ammo_rifle'`, [A.id]);
   assert.equal((await call('_weapon', A.id)).id, 'pistol');
