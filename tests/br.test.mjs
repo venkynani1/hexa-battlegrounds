@@ -96,7 +96,7 @@ test('the plane: jump only while it is over the campus and within gliding range;
   const t = await one(`select dropped, vehicle, buggy_x, buggy_y, pos_x, pos_y from teams where id = $1`, [sq[1].id]);
   assert.equal(t.dropped, true);
   assert.equal(t.vehicle, 'none', 'squads land on foot');
-  assert.ok((t.buggy_y > 0.82 && t.buggy_y < 0.96) || (t.buggy_x > 0.69 && t.buggy_x < 0.77 && t.buggy_y > 0.36 && t.buggy_y < 0.44), 'the buggy waits in a parking yard');
+  assert.ok((t.buggy_y > 0.82 && t.buggy_y < 0.96) || (t.buggy_x > 0.69 && t.buggy_x < 0.77 && t.buggy_y > 0.36 && t.buggy_y < 0.44) || (t.buggy_x > 0.33 && t.buggy_x < 0.61 && t.buggy_y > 0.30 && t.buggy_y < 0.34), 'the buggy waits in a parking yard or the north bays');
   assert.ok(Math.abs(t.pos_x - 0.47) < 0.01);
   // squads 2 and 3 never jumped: the plane leaving the campus pushes them out
   await db.query(`update arenas set plane_t0 = now() - interval '50 seconds', plane_t1 = now() + interval '5 seconds' where id = $1`, [arena]);

@@ -64,7 +64,7 @@ export function applyCampusWords(campus?: string | null) {
   for (const [k, v] of Object.entries(b.f)) FINALE_STAGES[k] = { name: cw(v.name, c), text: cw(v.text, c) };
 }
 
-export type Building = { id: string; name: string; x0: number; y0: number; x1: number; y1: number; floors: number; stairs: [number, number]; door: [number, number]; style: string };
+export type Building = { id: string; name: string; x0: number; y0: number; x1: number; y1: number; floors: number; stairs: [number, number]; door: [number, number]; style: string; /** a second door on the north side (the finale building) */ door_n?: boolean };
 export type MapData = {
   locations: { id: string; name: string; building: string | null; floor: string | null; level?: number; x: number; y: number; kind: string;
     collapse: number; risk: number; reward: string; tags: string[]; drop: boolean; enabled: boolean }[];

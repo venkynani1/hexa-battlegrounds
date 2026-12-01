@@ -157,3 +157,22 @@ test('tapping the same destination again mid-run keeps the squad where it is, an
   assert.ok(Math.hypot(after.p[0] - mid[0], after.p[1] - mid[1]) < 0.003, `no snap back: ${mid} → ${after.p}`);
   if (after.travel_path) assert.ok(Math.hypot(after.travel_path[0] - mid[0], after.travel_path[1] - mid[1]) < 0.003, 'the new route starts where the squad is');
 });
+
+test('the finale building has a north door: routes from the plaza use it, and walking in from the north is allowed', async () => {
+  const b = await one(`select * from buildings where id = _campus_id('hexavarsity')`);
+  assert.equal(b.door_n, true);
+  const md = await call('map_data', null);
+  assert.equal(md.buildings.find((x) => x.id === b.id).door_n, true, 'the phones learn about the north door');
+  const path = (await one(`select _nav_path('siruseri', 0.47, 0.53, $1::float8, ($2::float8 + $3::float8) / 2) p`, [b.door_x, b.y0, b.y1])).p;
+  assert.ok(path && Math.abs(path[path.length - 4] - b.door_x) < 0.001 && path[path.length - 3] < b.y0 + 0.01, `enters from the north: ${path}`);
+  await place(b.door_x, b.y0 - 0.004);
+  const r = await call('captain_steer', cap, b.door_x, b.y0 + 0.004, 0, 0);
+  assert.ok(r.y > b.y0, 'walking in through the north door is allowed');
+});
+
+test('loot never spawns inside the fountain, the pond, the solar farm or a row of cars', async () => {
+  await db.query(`insert into pickups(arena_id, kind, x, y, level) values ($1, 'medkit', 0.47, 0.44, 0), ($1, 'medkit', 0.86, 0.245, 0)`, [arena]);
+  const rows = await all(`select x, y from pickups where arena_id = $1 and kind = 'medkit' order by id desc limit 2`, [arena]);
+  const blocks = await all(`select * from nav_rects where campus = 'siruseri' and kind = 'block'`);
+  for (const p of rows) for (const r of blocks) assert.ok(!(p.x > r.x0 && p.x < r.x1 && p.y > r.y0 && p.y < r.y1), `crate at ${p.x},${p.y} inside ${r.id}`);
+});

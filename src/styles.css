@@ -1598,3 +1598,5 @@ html.reduced-motion .elim-banner { animation: none; }
 .pod-row span { font-size: 13px; color: #c7d3e4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pod-row em { font-style: normal; font-family: var(--font-head); font-size: 22px; white-space: nowrap; }
 .pod-row em small { font-size: 11px; letter-spacing: 0.08em; }
+
+.rs-rule { margin-top: 10px; font-size: clamp(12px, 1.3vw, 18px); color: rgba(255,255,255,0.62); letter-spacing: 0.02em; text-align: center; }

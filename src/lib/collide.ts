@@ -100,7 +100,10 @@ function buildShells(map: MapData) {
   for (const b of map.buildings || []) {
     car.add({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, b: b.id });
     const g = doorHalf(b) / WORLD_S; const dx = b.door[0];
-    foot.add({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y0 + t, b: b.id });        // north
+    if (b.door_n) {                                                            // north, with a doorway
+      if (dx - g > b.x0) foot.add({ x0: b.x0, y0: b.y0, x1: dx - g, y1: b.y0 + t, b: b.id });
+      if (dx + g < b.x1) foot.add({ x0: dx + g, y0: b.y0, x1: b.x1, y1: b.y0 + t, b: b.id });
+    } else foot.add({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y0 + t, b: b.id });  // north
     foot.add({ x0: b.x0, y0: b.y0, x1: b.x0 + t, y1: b.y1, b: b.id });        // west
     foot.add({ x0: b.x1 - t, y0: b.y0, x1: b.x1, y1: b.y1, b: b.id });        // east
     if (dx - g > b.x0) foot.add({ x0: b.x0, y0: b.y1 - t, x1: dx - g, y1: b.y1, b: b.id }); // south, left of the door
@@ -108,9 +111,13 @@ function buildShells(map: MapData) {
   }
   return { foot, car };
 }
+let shellMap: MapData | null = null; let shellS = 0;
 function shellsOf(map: MapData) {
+  // hot path (every collision pass of every body, every frame): the same map object and scale → no work at all
+  if (shells && shellMap === map && shellS === WORLD_S) return shells;
   const k = `${WORLD_S}|${(map.buildings || []).map((b) => `${b.id}${b.x0}${b.y0}${b.x1}${b.y1}`).join()}`;
   if (!shells || k !== shellKey) { shells = buildShells(map); shellKey = k; }
+  shellMap = map; shellS = WORLD_S;
   return shells;
 }
 

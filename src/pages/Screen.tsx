@@ -417,7 +417,8 @@ function ResultsScreen({ s }: { s: any }) {
         {second && <div className={`pod-slot second ${step >= 1 ? 'in' : ''}`}>{card(second, 2)}</div>}
         <div className={`pod-slot first ${step >= 2 ? 'in' : ''}`}>{card(first, 1)}</div>
       </div>
-      {first.tie && second && step >= 3 && <div className="chip warn rs-tie">Level on every tie-breaker — placed by squad number</div>}
+      {(first.tie || second?.tie) && second && step >= 3 && <div className="chip warn rs-tie">Level on every tie-breaker — placed by squad number</div>}
+      {step >= 3 && <div className="rs-rule">Ranked by total points · then finale points · then challenges solved · then fights won</div>}
       {grand && step >= 3 && podium && (
         <div className="rs-map">{s.arena.name}: 🏆 Squad {podium[0].number} · {podium[0].name}{podium[1] ? <> &nbsp;·&nbsp; 🥈 Squad {podium[1].number} · {podium[1].name}</> : null}</div>
       )}

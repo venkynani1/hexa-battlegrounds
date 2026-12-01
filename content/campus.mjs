@@ -54,7 +54,7 @@ export const ROADS = [
 export const LOTS = [
   { id: 'park_sw', x0: 0.12, y0: 0.83, x1: 0.42, y1: 0.95, rows: 4, roof: true },
   { id: 'park_se', x0: 0.58, y0: 0.83, x1: 0.88, y1: 0.95, rows: 4, roof: false },
-  { id: 'park_dc', x0: 0.70, y0: 0.37, x1: 0.765, y1: 0.43, rows: 2, roof: false },
+  { id: 'park_dc', x0: 0.70, y0: 0.37, x1: 0.765, y1: 0.43, rows: 1, roof: false }, // one row: a buggy fits down the aisle
 ];
 
 // Plaza paving, sports grounds, water and other open-ground features drawn by the 3D world

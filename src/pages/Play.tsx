@@ -870,6 +870,7 @@ function Results({ s }: { s: any }) {
       {rank === 1 && <div className="mega gold" style={{ fontSize: 'clamp(28px, 8vw, 48px)', whiteSpace: 'normal' }}>You are the Champions of {opsOf(s.campus).short}!</div>}
       {rank === 2 && <div className="mega" style={{ fontSize: 'clamp(26px, 7vw, 42px)', whiteSpace: 'normal', color: '#dfe7f2' }}>🥈 Runners-up — so close!</div>}
       <div className="pod-rows">{row(win, 1)}{second && row(second, 2)}</div>
+      <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>Ranked by total points, then finale points, challenges solved and fights won.</p>
       {!rank && <p className="muted" style={{ marginTop: 12 }}>GG! Your squad finished with {mine?.points ?? 0} points, {mine?.missions ?? 0} missions and {mine?.battles ?? 0} fights won.</p>}
       <MemoriesButton />
       <WelcomeNote />

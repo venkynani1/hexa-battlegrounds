@@ -884,7 +884,8 @@ export class WorldScene {
         this.water = pts; this.scene.add(pts);
       } else if (f.kind === 'steps') {
         const c = W(f.x, f.y);
-        for (let k = 0; k < 5; k++) batch.add(P.box, M.concrete, [c.x, (k + 1) * 0.15, c.z + (2 - k) * 1.4], 0, [f.w * S, (k + 1) * 0.3, 1.4]);
+        // steps are walked up, not a wall
+        uncollected(() => { for (let k = 0; k < 5; k++) batch.add(P.box, M.concrete, [c.x, (k + 1) * 0.15, c.z + (2 - k) * 1.4], 0, [f.w * S, (k + 1) * 0.3, 1.4]); });
       } else if (f.kind === 'cricket') {
         const c = W(f.x, f.y);
         batch.add(P.disc, M.turf, [c.x, 0.07, c.z], 0, [f.rx * S, 1, f.ry * S]);
@@ -1128,7 +1129,8 @@ export class WorldScene {
     // landscaping: a clipped hedge along the facades (gap at the door) and shrubs at the corners
     const hedge = (x0: number, x1: number, z: number) => { if (x1 - x0 > 1) bk.add('trim', box, 0x55a044, [(x0 + x1) / 2, 0.55, z], [0, 0, 0], [x1 - x0, 1.1, 1.2]); };
     hedge(c.x - w / 2 + 1, door.x - cw / 2 - 3, fz + 1.2); hedge(door.x + cw / 2 + 3, c.x + w / 2 - 1, fz + 1.2);
-    hedge(c.x - w / 2 + 1, c.x + w / 2 - 1, c.z - d / 2 - 1.2);
+    if (b.door_n) { hedge(c.x - w / 2 + 1, door.x - cw / 2 - 3, c.z - d / 2 - 1.2); hedge(door.x + cw / 2 + 3, c.x + w / 2 - 1, c.z - d / 2 - 1.2); }
+    else hedge(c.x - w / 2 + 1, c.x + w / 2 - 1, c.z - d / 2 - 1.2);
     let sd = (b.id.length * 7919) % 233;
     const r2 = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (let k = 0; k < 3; k++) {
@@ -1150,6 +1152,15 @@ export class WorldScene {
     }
     const gl = new THREE.Mesh(new THREE.BoxGeometry(Math.min(8, w * 0.25), 3, 0.2), M.doorGlass);
     gl.position.set(door.x, 1.5, c.z + d / 2 + 0.12); add(gl);
+    if (b.door_n) {
+      // the second entrance, on the north face: glass doors under a canopy on two columns (walk-through: not collected)
+      const gn = gl.clone(); gn.position.set(door.x, 1.5, c.z - d / 2 - 0.12); add(gn);
+      const nz = c.z - d / 2; const ck = new Baker();
+      ck.add('metal', box, 0x2b3440, [door.x, 3.6, nz - 1.9], [0, 0, 0], [cw, 0.35, 4.2]);
+      ck.add('metal', box, 0xdfe5ea, [door.x, 3.82, nz - 1.9], [0, 0, 0], [cw - 0.4, 0.08, 3.8]);
+      for (const sx of [-1, 1]) ck.add('metal', cyl, 0x59606a, [door.x + sx * (cw / 2 - 0.6), 1.8, nz - 3.6], [0, 0, 0], [0.32, 3.6, 0.32]);
+      for (const [k, g] of Object.entries(ck.build(false))) { const m = new THREE.Mesh(g, k === 'metal' ? M.vcMetal : M.vcTrim); m.castShadow = true; add(m); }
+    }
     const sign = labelSprite(b.name.toUpperCase(), '#ffffff', 'rgba(20,40,70,0.78)', 2.2);
     sign.position.set(c.x, h + 4.6, c.z); add(sign);
     // lockdown: rotating red beacons on the roof and a steel shutter shell
@@ -1892,7 +1903,7 @@ export class WorldScene {
       setVehicleDetail(o.veh, camD < (this.mode === 'follow' ? 110 : 260));
       if (o.parked) setVehicleDetail(o.parked, camD < 110);
       // the buggy waits where it was parked (or in its parking bay) while the captain walks
-      const parkAt = d.foot && d.buggy && !d.chute ? d.buggy : indoor ? [indoor.door[0], indoor.y1 + 0.011] : null;
+      const parkAt = d.foot && d.buggy && !d.chute ? d.buggy : indoor ? [indoor.door[0], indoor.y1 + 0.017] : null;
       if (parkAt) {
         if (!o.parked) { o.parked = makeVehicle({ color: squadHex(d.number), number: d.number }); this.scene.add(o.parked); }
         const bp = W(parkAt[0], parkAt[1], 0);

@@ -97,7 +97,7 @@ test('no Coimbatore place or building carries a Siruseri or Chennai name', async
   for (const r of rows) assert.ok(!FORBIDDEN.test(r.name) && !SIRUSERI_RX.test(r.name), `${r.id}: ${r.name}`);
   const sNames = new Set((await all(`select name from locations_all where campus = 'siruseri' union select name from buildings_all where campus = 'siruseri'`)).map((r) => r.name));
   assert.deepEqual(rows.filter((r) => sNames.has(r.name)), [], 'no name is shared with Siruseri');
-  for (const want of ['Tower D', 'KGISL Tower', 'TIDEL Park Block', 'Sathy Road Gate', 'Valankulam Lake', 'Saravanampatti Entrance']) assert.ok(rows.some((r) => r.name === want), want);
+  for (const want of ['Tower D', 'Perur Tower', 'Kurichi Block', 'Sathy Road Gate', 'Valankulam Lake', 'Saravanampatti Entrance']) assert.ok(rows.some((r) => r.name === want), want);
   // the database's own pattern agrees
   const bad = await one(`select count(*)::int n from locations_all where campus = 'coimbatore' and name ~* _cw_rx()`);
   assert.equal(bad.n, 0);
@@ -326,7 +326,7 @@ test('texts delivered to Coimbatore players: 150 challenges on four phones, a fo
   const sc = await one(`select title, body from story_events where arena_id = $1 order by at desc limit 1`, [cbe.id]);
   const ss = await one(`select title, body from story_events where arena_id = $1 order by at desc limit 1`, [sir.id]);
   assert.deepEqual(dirty(sc), []);
-  assert.equal(sc.body, 'Squads, Tower D · Floor 5 in Tower D is closed. Meet at Keeranatham Gate near the TIDEL Park Block, then Saravanampatti.');
+  assert.equal(sc.body, 'Squads, Tower D · Floor 5 in Tower D is closed. Meet at Keeranatham Gate near the Kurichi Block, then Saravanampatti.');
   assert.equal(sc.title, 'From Coimbatore HQ');
   assert.equal(ss.body, said); assert.equal(ss.title, 'From Chennai HQ');
   // _cw leaves other campuses and unrelated text alone

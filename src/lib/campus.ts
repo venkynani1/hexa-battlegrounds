@@ -18,7 +18,7 @@ export const OPS: Record<CampusId, Ops> = {
   coimbatore: { op: 'Operation Coimbatore', place: 'India Land Tech Park · Tower D', short: 'Coimbatore', code: 'ILT', city: 'Coimbatore', cruise: 'Cruising over Avinashi Road', approach: 'Approaching India Land Tech Park · Saravanampatti', champions: 'Champions of Operation Coimbatore!',
     final: 'Tower D · Floor 5', finalShort: 'Floor 5', finalBuilding: 'Tower D',
     airport: 'Coimbatore International Airport', airportCode: 'CJB', airportCity: 'Coimbatore', climb: 'Climbing out of Peelamedu', route: 'Avinashi Road · Sathy Road',
-    start: 'Saravanampatti', gate: 'Sathy Road Gate', market: 'Ukkadam supply market', cafe: 'Brookefields intel market' },
+    start: 'Saravanampatti', gate: 'Sathy Road Gate', market: 'Ukkadam supply market', cafe: 'Saibaba Colony intel market' },
 };
 export const opsOf = (c?: string | null) => OPS[(c === 'coimbatore' ? 'coimbatore' : 'siruseri') as CampusId];
 /** a distance in normalised map units as people read it: "350 m" (both maps are drawn as 1.6 km) */
