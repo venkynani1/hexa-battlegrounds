@@ -18,7 +18,7 @@ import CampusMap, { SHORT } from '../components/CampusMap';
 import BigMap from './BigMap';
 import { fmtDist } from '../lib/campus';
 import type { WorldScene, WorldState } from '../three/world';
-import { addCapture, memKey } from '../lib/memories';
+import { addCapture, memKey, useJourneyCaptures } from '../lib/memories';
 
 const World3D = lazy(() => import('../three/World3D'));
 
@@ -367,6 +367,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
     setTimeout(() => sc.capture().then((d) => { if (d) addCapture(memKey(sRef.current), { at: Date.now(), label, data: d }); }), 700);
   });
   const sRef = useRef(s); sRef.current = s;
+  useJourneyCaptures(s, map, snap);
   const lastPts = useRef<number | null>(null);
   useEffect(() => { if (inPlane) snap.current('On the drop plane'); }, [inPlane]);
   useEffect(() => { if (chute) snap.current('Parachute open'); }, [chute]);

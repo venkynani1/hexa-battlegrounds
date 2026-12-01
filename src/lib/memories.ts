@@ -1,7 +1,9 @@
 // The player's own match captures, kept on this device (IndexedDB) for the "Download memories" page.
-// The 3D view snaps a frame at the moments that matter: the drop, landing, points, eliminations, the finale.
+// The 3D view snaps a frame at the moments that matter: the drop, landing, points, eliminations, the finale,
+// every zone change and every solved challenge (labelled with the place the squad was at).
+import { useEffect, useRef } from 'react';
 export type Capture = { at: number; label: string; data: string };
-const DB = 'hb-memories'; const ST = 'captures'; const MAX = 14;
+const DB = 'hb-memories'; const ST = 'captures'; const MAX = 20;
 
 function open(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
@@ -31,3 +33,22 @@ export async function addCapture(key: string, c: Capture) {
 }
 
 export const memKey = (s: any) => `${s.event?.code || 'event'}|${s.team?.id}|${s.me?.name}`;
+
+/** Captures for the journey: one when the match moves to a new zone / phase, one for each challenge the
+ *  squad solves — each labelled with the place the squad is at. `snap` is the 3D view's capture call. */
+export function useJourneyCaptures(s: any, map: { locations: { id: string; name: string }[] } | null, snap: { current: (label: string) => void }) {
+  const at = () => { const id = s?.team?.location; const n = id && map?.locations.find((l) => l.id === id)?.name; return n ? ` · ${n}` : ''; };
+  const phase: number | undefined = s?.arena?.overlay?.match?.phase;
+  const ring: number | undefined = s?.arena?.zone_stage;
+  const last = s?.last_result;
+  const seen = useRef<{ phase?: number; ring?: number; res?: string }>({ phase, ring, res: last?.id });
+  useEffect(() => {
+    const p = seen.current;
+    if (s?.arena?.phase === 'play' && s?.team?.dropped !== false) {
+      if (phase !== undefined && p.phase !== undefined && phase !== p.phase) snap.current(`Zone ${phase + 1} begins${at()}`);
+      else if (ring !== undefined && p.ring !== undefined && ring > p.ring) snap.current(`The zone closes in${at()}`);
+    }
+    if (last?.id && last.id !== p.res && last.status === 'solved') snap.current(`Solved: ${last.title}${at()}`);
+    seen.current = { phase, ring, res: last?.id };
+  }, [phase, ring, last?.id]);
+}
