@@ -844,6 +844,7 @@ function Results({ s }: { s: any }) {
         <div className="kind-tag">🔒 Results locked</div>
         <div className="mega" style={{ fontSize: 44 }}>Eyes on the big screen</div>
         <p className="muted">The host will reveal the champion on the projector.</p>
+        <MemoriesButton />
         <WelcomeNote />
       </div>
     );
@@ -870,7 +871,7 @@ function Results({ s }: { s: any }) {
 
 function MemoriesButton() {
   const hash = window.location.hash.includes('demo=') ? window.location.hash : '';
-  return <a className="btn gold big block mem-btn" href={`/memories${hash}`}>📸 Download memories</a>;
+  return <a className="btn gold big block mem-btn" href={`/memories${hash}`} data-testid="memories-btn">📸 Download my memories</a>;
 }
 
 /** the closing message on every phone once the match is over */
