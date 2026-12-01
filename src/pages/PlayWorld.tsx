@@ -430,6 +430,8 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const wallToast = useRef(0);
   const parkTry = useRef(0);
   const routeStuck = useRef(0);
+  /** the captain's momentum: velocity (map units / s), speed along the heading and the heading itself */
+  const momentum = useRef({ vx: 0, vy: 0, s: 0, h: 0 });
   if (import.meta.env.DEV) (window as any).__hbMe = me.current; // play-test hook (dev builds only)
   const [, tick] = useState(0);
 
@@ -488,7 +490,8 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       if (isCaptain) {
         const v = vec.current;
         const mag = Math.hypot(v.x, v.y);
-        if (mag > 0 && canMove) {
+        const mo = momentum.current;
+        if ((mag > 0 || Math.hypot(mo.vx, mo.vy) > 2e-4) && canMove) {
           steering.current = true;
           // the joystick is relative to where the camera looks (push up = drive forward)
           const yaw = L.yaw || 0; const c = Math.cos(yaw); const sn = Math.sin(yaw);
@@ -497,7 +500,26 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
           const foot = vehRef.current !== 'in';
           const spd = air ? (world.glide_speed || 0.018) : foot ? (world.foot_speed || 0.013) * (runRef.current ? 1 : 0.6) : world.speed;
           L.jx = v.x;
-          let nx = clamp01(L.x + wx * spd * dt); let ny = clamp01(L.y + wy * spd * dt);
+          // momentum: nothing starts or stops in an instant. On foot and in the air the body eases to the stick;
+          // a buggy drives where it points — it accelerates, brakes, slows for sharp turns and cannot slide sideways
+          if (!foot && !air) {
+            if (mag > 0) {
+              const want = Math.atan2(wx, -wy);
+              if (mo.s < spd * 0.03) mo.h = want; // pulling away from rest: the buggy is already turned that way
+              let dh = want - mo.h; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
+              const rate = 2.9 * (0.4 + 0.6 * Math.min(1, mo.s / (spd * 0.5)));
+              mo.h += Math.max(-rate * dt, Math.min(rate * dt, dh));
+              const target = spd * Math.min(1, mag) * Math.max(0.3, Math.cos(Math.min(Math.PI / 2, Math.abs(dh))));
+              mo.s += Math.max(-(spd / 0.4) * dt, Math.min((spd / 0.9) * dt, target - mo.s));
+            } else mo.s = Math.max(0, mo.s - (spd / 0.55) * dt);
+            mo.vx = Math.sin(mo.h) * mo.s; mo.vy = -Math.cos(mo.h) * mo.s;
+          } else {
+            const kk = 1 - Math.exp(-dt / (air ? 0.4 : mag > 0 ? 0.13 : 0.09));
+            mo.vx += (wx * spd - mo.vx) * kk; mo.vy += (wy * spd - mo.vy) * kk;
+            mo.s = Math.hypot(mo.vx, mo.vy); if (mo.s > 1e-5) mo.h = Math.atan2(mo.vx, -mo.vy);
+          }
+          let nx = clamp01(L.x + mo.vx * dt); let ny = clamp01(L.y + mo.vy * dt);
+          const ax = nx; const ay = ny;
           if (air) { /* falling: fly over everything */ }
           else {
             // solid world: slide along walls, pillars, trees and parked cars; buildings are entered through the front door only
@@ -513,10 +535,12 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
               }
             }
           }
+          // running into something takes the speed off
+          if (Math.hypot(nx - ax, ny - ay) > 1e-7) { mo.vx = (nx - L.x) / Math.max(dt, 0.001); mo.vy = (ny - L.y) / Math.max(dt, 0.001); mo.s = Math.min(mo.s, Math.hypot(mo.vx, mo.vy)); }
           // velocity actually achieved (smoothed): slow phones and walls never make teammates overshoot
           const ivx = (nx - L.x) / Math.max(dt, 0.001); const ivy = (ny - L.y) / Math.max(dt, 0.001);
           L.vx = (L.vx || 0) * 0.75 + ivx * 0.25; L.vy = (L.vy || 0) * 0.75 + ivy * 0.25;
-          L.x = nx; L.y = ny; L.moving = true; L.joy = true;
+          L.x = nx; L.y = ny; L.moving = true; L.joy = mag > 0;
           link.send({ x: L.x, y: L.y, vx: L.vx, vy: L.vy, l: level, h: yaw });
           const since = t - lastSend.current;
           let soon = false;
@@ -530,7 +554,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
           const turn = Math.abs(Math.atan2(Math.sin(dir - sentDir.current), Math.cos(dir - sentDir.current)));
           if (since > 1000 || soon || (turn > 0.6 && since > 400)) { sentDir.current = dir; sendSteer(); }
         } else {
-          L.joy = false;
+          L.joy = false; mo.vx = 0; mo.vy = 0; mo.s = 0;
           if (steering.current) {
             steering.current = false; L.moving = false; L.vx = 0; L.vy = 0;
             link.send({ x: L.x, y: L.y, vx: 0, vy: 0, l: level }, true);
