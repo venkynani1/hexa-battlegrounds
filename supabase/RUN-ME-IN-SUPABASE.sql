@@ -4,7 +4,7 @@
 -- Supabase → SQL Editor → New query → paste this whole file → Run. That's all.
 --   • Works on a brand-new project and on every earlier version (setup, upgrade 1/2/3, half-run upgrades).
 --   • Keeps every event, squad, PIN and score. Everything runs in ONE transaction: all or nothing.
---   • It downloads the full script (1462 KB, too big to paste) from GitHub, checks its
+--   • It downloads the full script (1706 KB, too big to paste) from GitHub, checks its
 --     SHA-256 fingerprint so nothing else can run, then executes it.
 -- Expected result: "Success. No rows returned" and a notice: Hexa Battlegrounds database is up to date (v16).
 -- If your project blocks outbound HTTP, run supabase/full/hexa-battlegrounds-v16.sql instead
@@ -16,7 +16,7 @@ create extension if not exists pgcrypto with schema extensions;
 do $hexa$
 declare
   v_url text := 'https://raw.githubusercontent.com/venkynani1/hexa-battlegrounds/main/supabase/full/hexa-battlegrounds-v16.sql';
-  v_sha text := '64cd748643fd3a35194daba701e0644eb47b23af9adb46eaa45d9b519ab39607';
+  v_sha text := '5ed6e8a11f2637c5fe67e2dcf3e84ed50aae20046d95a6789a2d2d89c2e7ddfc';
   v_status int;
   v_sql text;
 begin

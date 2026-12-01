@@ -1,18 +1,33 @@
--- 1040 · Solid world. Squads never cut through buildings any more:
---   • an auto-run (tap a place → run there, and every server-driven move) follows a route around the buildings,
---     the fountain, the pond, the solar farm and the rows of parked cars, and enters a building through its door;
---   • steering on foot can only cross a building's wall at its door (the phones enforce the exact walls; the
---     server refuses anything that is clearly not the doorway);
---   • a buggy told to drive to a place indoors is parked at the entrance when it arrives;
---   • buggies wait in the parking aisles (not inside a parked car);
---   • the two places that sat in the middle of water are moved to the bank.
--- Idempotent. Works for both campuses (same geometry).
+/* 1040 · Solid world. Squads never cut through buildings any more: */
+/*   • an auto-run (tap a place → run there, and every server-driven move) follows a route around the buildings, */
+/*     the fountain, the pond, the solar farm and the rows of parked cars, and enters a building through its door; */
+/*   • steering on foot can only cross a building's wall at its door (the phones enforce the exact walls; the */
+/*     server refuses anything that is clearly not the doorway); */
+/*   • a buggy told to drive to a place indoors is parked at the entrance when it arrives; */
+/*   • buggies wait in the parking aisles (not inside a parked car); */
+/*   • the two places that sat in the middle of water are moved to the bank. */
+/* Idempotent. Works for both campuses (same geometry). */
 
--- ── places that stood in the water: the fountain and the lotus pond ─────────
+/* Patching a function's source must work both on the migrations as written and on the one-file bundle, which */
+/* squashes whitespace and strips comments inside function bodies: an exact match first, else the same text with any */
+/* run of whitespace allowed to differ (all occurrences). */
+create or replace function _patch_src(p_src text, p_old text, p_new text) returns text
+language plpgsql immutable as $pp$
+declare rx text;
+begin
+  if position(p_old in p_src) > 0 then return replace(p_src, p_old, p_new); end if;
+  rx := regexp_replace(btrim(p_old), '([.^$*+?()\[\]{}|\\])', '\\\1', 'g');
+  rx := regexp_replace(rx, '\s+', '\\s*', 'g');
+  return regexp_replace(p_src, rx, replace(p_new, '\', '\\'), 'g');
+end $pp$;
+revoke all on function _patch_src(text, text, text) from public;
+do $$ begin execute 'revoke all on function _patch_src(text, text, text) from anon, authenticated'; exception when undefined_object then null; end $$;
+
+/* ── places that stood in the water: the fountain and the lotus pond ───────── */
 update locations_all set y = 0.472 where level = 0 and building is null and abs(x - 0.47) < 0.002 and abs(y - 0.44) < 0.002;
 update locations_all set x = 0.106 where level = 0 and building is null and abs(x - 0.06) < 0.002 and abs(y - 0.9) < 0.002;
 
--- ── buggies wait in the wide middle aisle of the nearest big parking yard ───
+/* ── buggies wait in the wide middle aisle of the nearest big parking yard ─── */
 create or replace function _buggy_bay(p_number integer, p_x double precision, p_y double precision) returns double precision[]
 language plpgsql stable set search_path = public as $$
 declare i int := (greatest(1, p_number) - 1) % 16; l record;
@@ -22,9 +37,9 @@ begin
   return array[l.x0 + (l.x1 - l.x0) * (0.08 + 0.84 * (i % 8) / 7.0), l.y0 + (l.y1 - l.y0) * (case when i < 8 then 0.44 else 0.56 end)];
 end $$;
 
--- ── navigation: obstacles, corner nodes and which corners see each other ────
+/* ── navigation: obstacles, corner nodes and which corners see each other ──── */
 create table if not exists nav_rects (
-  campus text not null, id text not null, kind text not null,          -- kind: building | block
+  campus text not null, id text not null, kind text not null,          /* kind: building | block */
   x0 float8 not null, y0 float8 not null, x1 float8 not null, y1 float8 not null,
   door_x float8, door_y float8, primary key (campus, id));
 create table if not exists nav_nodes (campus text not null, n int not null, x float8 not null, y float8 not null, primary key (campus, n));
@@ -32,7 +47,7 @@ create table if not exists nav_edges (campus text not null, a int not null, b in
 revoke all on nav_rects, nav_nodes, nav_edges from public;
 do $$ begin execute 'revoke all on nav_rects, nav_nodes, nav_edges from anon, authenticated'; exception when undefined_object then null; end $$;
 
--- does the straight line a→b pass through an obstacle (grown by p_pad)? Obstacles listed in p_skip are ignored.
+/* does the straight line a→b pass through an obstacle (grown by p_pad)? Obstacles listed in p_skip are ignored. */
 create or replace function _nav_hit(p_campus text, ax float8, ay float8, qx float8, qy float8, p_skip text[] default '{}', p_pad float8 default 0.004) returns boolean
 language sql stable set search_path = public as $$
   select exists (
@@ -56,7 +71,7 @@ begin
   delete from nav_edges where campus = p_campus; delete from nav_nodes where campus = p_campus; delete from nav_rects where campus = p_campus;
   insert into nav_rects(campus, id, kind, x0, y0, x1, y1, door_x, door_y)
   select p_campus, b.id, 'building', b.x0, b.y0, b.x1, b.y1, b.door_x, b.door_y from buildings_all b where b.campus = p_campus;
-  -- open-ground obstacles of the shared layout (content/campus.mjs): fountain, pond, solar farm, rows of parked cars
+  /* open-ground obstacles of the shared layout (content/campus.mjs): fountain, pond, solar farm, rows of parked cars */
   insert into nav_rects(campus, id, kind, x0, y0, x1, y1)
   select p_campus, v.id, 'block', v.x0, v.y0, v.x1, v.y1 from (values
     ('~fountain', 0.448, 0.418, 0.492, 0.462), ('~pond', 0.022, 0.848, 0.098, 0.952), ('~solar', 0.822, 0.203, 0.898, 0.287)
@@ -67,7 +82,7 @@ begin
          (values (0.17), (0.33), (0.67), (0.83)) r(f);
   insert into nav_rects(campus, id, kind, x0, y0, x1, y1)
   select p_campus, '~cars_dc_' || r.f, 'block', 0.704, 0.37 + 0.06 * r.f - 0.0042, 0.761, 0.37 + 0.06 * r.f + 0.0042 from (values (0.34), (0.66)) r(f);
-  -- a node just off every corner of every obstacle (those that end up inside another obstacle are dropped)
+  /* a node just off every corner of every obstacle (those that end up inside another obstacle are dropped) */
   insert into nav_nodes(campus, n, x, y)
   select p_campus, row_number() over (order by c.id, c.k), c.x, c.y from (
     select r.id, k, case when k in (1, 4) then r.x0 - v_node else r.x1 + v_node end x, case when k in (1, 2) then r.y0 - v_node else r.y1 + v_node end y
@@ -81,8 +96,8 @@ begin
   return v_n;
 end $$;
 
--- The route on the ground from (sx, sy) to (ex, ey): a flat list x0, y0, x1, y1, … (start and end included),
--- or null when the straight line is already clear.
+/* The route on the ground from (sx, sy) to (ex, ey): a flat list x0, y0, x1, y1, … (start and end included), */
+/* or null when the straight line is already clear. */
 create or replace function _nav_path(p_campus text, sx float8, sy float8, ex float8, ey float8) returns float8[]
 language plpgsql stable set search_path = public as $$
 declare sb nav_rects; eb nav_rects; ax float8 := sx; ay float8 := sy; qx float8 := ex; qy float8 := ey;
@@ -93,10 +108,10 @@ begin
   if not exists (select 1 from nav_nodes where campus = p_campus) then return null; end if;
   select * into sb from nav_rects where campus = p_campus and kind = 'building' and sx > x0 and sx < x1 and sy > y0 and sy < y1 limit 1;
   select * into eb from nav_rects where campus = p_campus and kind = 'building' and ex > x0 and ex < x1 and ey > y0 and ey < y1 limit 1;
-  if sb.id is not null and sb.id = eb.id then return null; end if;                    -- inside one building: its hall is open
+  if sb.id is not null and sb.id = eb.id then return null; end if;                    /* inside one building: its hall is open */
   if sb.id is not null then ax := sb.door_x; ay := sb.y1 + 0.011; pre := pre || array[sb.door_x, sb.y1 - 0.008, ax, ay]; end if;
   if eb.id is not null then qx := eb.door_x; qy := eb.y1 + 0.011; post := array[qx, qy, eb.door_x, eb.y1 - 0.008] || post; end if;
-  -- an open-ground obstacle the run starts or ends inside (the solar farm, a row of cars) does not block it
+  /* an open-ground obstacle the run starts or ends inside (the solar farm, a row of cars) does not block it */
   select coalesce(array_agg(id), '{}') into skip from nav_rects
    where campus = p_campus and kind = 'block'
      and ((ax > x0 - 0.004 and ax < x1 + 0.004 and ay > y0 - 0.004 and ay < y1 + 0.004) or (qx > x0 - 0.004 and qx < x1 + 0.004 and qy > y0 - 0.004 and qy < y1 + 0.004));
@@ -117,7 +132,7 @@ begin
         if not done[r.b] and dmin + r.d < dist[r.b] then dist[r.b] := dmin + r.d; prev[r.b] := u; end if;
       end loop;
     end loop;
-    if last = 0 then return null; end if;                                              -- no way round: keep the old straight run
+    if last = 0 then return null; end if;                                              /* no way round: keep the old straight run */
     u := last;
     while u <> 0 loop chain := u || chain; u := prev[u]; end loop;
     foreach i in array chain loop mid := mid || array[nx[i], ny[i]]; end loop;
@@ -130,7 +145,7 @@ end $$;
 alter table teams add column if not exists travel_path float8[];
 alter table teams add column if not exists travel_path_to text;
 
--- where a squad is right now: along its route when it has one
+/* where a squad is right now: along its route when it has one */
 create or replace function _team_xy(t teams) returns float8[] language plpgsql stable as $$
 declare d float8[]; p float8; n int; i int; total float8 := 0; seg float8; want float8; acc float8 := 0;
 begin
@@ -159,8 +174,8 @@ begin
   return coalesce(_loc_xy(t.location_id), array[0.5, 0.93]);
 end $$;
 
--- every run on the ground gets its route when it starts (captain's tap, bots, evacuations), and takes as long as
--- the route is long; arriving indoors qy buggy parks the buggy at the entrance
+/* every run on the ground gets its route when it starts (captain's tap, bots, evacuations), and takes as long as */
+/* the route is long; arriving indoors qy buggy parks the buggy at the entrance */
 create or replace function _teams_route() returns trigger language plpgsql set search_path = public as $$
 declare c text; l locations_all; path float8[]; n int; i int; total float8 := 0; straight float8; b buildings_all;
 begin
@@ -184,7 +199,7 @@ begin
   elsif new.state is distinct from 'traveling' and new.travel_path is not null then
     new.travel_path := null; new.travel_path_to := null;
   end if;
-  -- arrived indoors with the buggy: it stays at the entrance
+  /* arrived indoors with the buggy: it stays at the entrance */
   if tg_op = 'UPDATE' and old.state = 'traveling' and new.state = 'idle' and new.vehicle = 'in' and new.location_id is not null and coalesce(new.level, 0) = 0 then
     select bb.* into b from locations_all ll join buildings_all bb on bb.id = ll.building and bb.campus = ll.campus where ll.id = new.location_id;
     if b.id is not null then new.vehicle := 'parked'; new.buggy_x := b.door_x; new.buggy_y := b.y1 + 0.011; end if;
@@ -194,13 +209,13 @@ end $$;
 drop trigger if exists teams_route on teams;
 create trigger teams_route before insert or update on teams for each row execute function _teams_route();
 
--- phones: the route of the own squad, and of the rivals in the positions feed (so everybody draws the same run)
+/* phones: the route of the own squad, and of the rivals in the positions feed (so everybody draws the same run) */
 do $$
 declare src text;
 begin
   src := pg_get_functiondef('_team_extra(teams)'::regprocedure);
   if position('travel_path' in src) = 0 then
-    src := replace(src, '''jump_at'', t.jump_at,', '''jump_at'', t.jump_at, ''travel_path'', case when t.state = ''traveling'' and t.travel_path_to = t.travel_to then to_jsonb(t.travel_path) end,');
+    src := _patch_src(src, '''jump_at'', t.jump_at,', '''jump_at'', t.jump_at, ''travel_path'', case when t.state = ''traveling'' and t.travel_path_to = t.travel_to then to_jsonb(t.travel_path) end,');
     if position('travel_path' in src) = 0 then raise exception '1040: could not patch _team_extra'; end if;
     execute src;
   end if;
@@ -228,15 +243,15 @@ do $$ begin execute 'revoke all on function _arena_positions_v1040(text) from an
 revoke all on function arena_positions(text) from public;
 grant execute on function arena_positions(text) to anon;
 
--- ── steering on foot: a wall is crossed at the door or not at all ───────────
+/* ── steering on foot: a wall is crossed at the door or not at all ─────────── */
 do $$
 declare src text; fn regprocedure := to_regprocedure('_captain_steer_v6(text, double precision, double precision, double precision, double precision)');
 begin
   if fn is null then raise exception '1040: _captain_steer_v6 not found'; end if;
   src := pg_get_functiondef(fn);
   if position('1040 door' in src) = 0 then
-    src := replace(src, '  v_vx := coalesce(p_vx, 0); v_vy := coalesce(p_vy, 0);',
-      '  -- 1040 door: on foot, in or out of a building only near its doorway (south side)
+    src := _patch_src(src, '  v_vx := coalesce(p_vx, 0); v_vy := coalesce(p_vy, 0);',
+      '  /* 1040 door: on foot, in or out of a building only near its doorway (south side) */
   if t.level = 0 and v_wall is null and not v_parked and v_veh <> ''in'' and t.state <> ''traveling'' then
     select bb.* into b from buildings bb
      where (nx > bb.x0 and nx < bb.x1 and ny > bb.y0 and ny < bb.y1) <> (cur[1] > bb.x0 and cur[1] < bb.x1 and cur[2] > bb.y0 and cur[2] < bb.y1) limit 1;
@@ -250,16 +265,16 @@ begin
   end if;
 end $$;
 
--- ── demo dummies walk the same routes (round the buildings, in through the door) ──
+/* ── demo dummies walk the same routes (round the buildings, in through the door) ── */
 do $$
 declare src text; fn regprocedure := to_regprocedure('_bot_act(uuid)');
 begin
   if fn is null then return; end if;
   src := pg_get_functiondef(fn);
   if position('1040 route' in src) > 0 then return; end if;
-  src := replace(src, '  d := sqrt((tx - cur[1]) ^ 2 + (ty - cur[2]) ^ 2);
+  src := _patch_src(src, '  d := sqrt((tx - cur[1]) ^ 2 + (ty - cur[2]) ^ 2);
   if v_dir <> 0 and d < 0.012 then',
-'  -- 1040 route: head for the next corner of the route when a wall is in the way
+'  /* 1040 route: head for the next corner of the route when a wall is in the way */
   if t.level = 0 then
     declare v_path float8[]; begin
       v_path := _nav_path(_cur_campus(), cur[1], cur[2], tx, ty);

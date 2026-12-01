@@ -103,9 +103,27 @@ const FULL = 'hexa-battlegrounds-v16.sql';
 for (const f of readdirSync(fullDir)) if (f !== FULL) rmSync(new URL(f, fullDir)); // older versions are superseded
 let full = `-- HEXA BATTLEGROUNDS — complete database (v16: one map for everyone, guns + ammo, armour, jammers, captain broadcast, 128 new challenges; v15: game length 1/1.5/2 h, host-only winner reveal; v14: Mavericks or Segue sign-in, squad-code joining in person; v13: online maps fill and take off by themselves after one Start press; v12: game clock runs once a second in the database (pg_cron), shooting never deadlocks; v11: capacity fixes for a full event on the free database; v10: online game starts when the host presses Start, balanced maps, nobody left out; v9: disconnected players covered by a bot, captain hand-over, winner-only results, landscape HUD; v8: online edition with employee-ID sign-in, matchmaking, auto maps, squad chat and Teams links; roles picked on board, one-tap jump with free fall and steered parachute, open floors with lifts and challenge boxes, run toggle, buggy and on foot, gunfights, Free Fire zone, 626 challenges).\n` +
   `-- Brings any earlier install, or an empty project, to the latest version. Keeps events, squads and scores. Safe to re-run.\n`;
+// Every migration runs once per database: hexa_migrations records what ran, so re-running this file (or running it on
+// an install that is already up to date) only applies what is new. Older migrations cannot all be re-run (the map
+// tables became per-campus views in 1000), so a database that already has the v16 schema from before this table
+// existed is recognised (locations_all exists) and its migrations up to LAST_V16 are recorded as done. Every
+// migration after 1000 can be re-run safely, so a database at any point between 1000 and the latest (the published
+// v16 bundle stopped at 1002) is brought up to date by running 1001 onwards.
+const LAST_V16 = '1000_campus.sql';
+full += `create table if not exists hexa_migrations (name text primary key, applied_at timestamptz not null default now());
+alter table hexa_migrations enable row level security;
+revoke all on hexa_migrations from public;
+do $hexa_boot$ begin execute 'revoke all on hexa_migrations from anon, authenticated'; exception when undefined_object then null; end $hexa_boot$;
+do $hexa_boot$ begin
+  if not exists (select 1 from hexa_migrations) and to_regclass('public.locations_all') is not null then
+    insert into hexa_migrations(name) select unnest(array[${files.filter((f) => f <= LAST_V16).map((f) => `'${f}'`).join(', ')}]) on conflict do nothing;
+  end if;
+end $hexa_boot$;
+`;
 for (const f of files) {
-  full += `\n-- ═══ ${f} ═══\n`;
-  for (const st of statements(minify(readFileSync(new URL(f, dir), 'utf8')))) full += st + '\n';
+  const sql = statements(minify(readFileSync(new URL(f, dir), 'utf8'))).join('\n');
+  if (sql.includes('$hexa_run$') || sql.includes('$hexa_mig$')) throw new Error(`${f} uses a reserved dollar-quote tag`);
+  full += `\n-- ═══ ${f} ═══\ndo $hexa_run$ begin\n  if not exists (select 1 from hexa_migrations where name = '${f}') then\n    execute $hexa_mig$${sql}$hexa_mig$;\n    insert into hexa_migrations(name) values ('${f}');\n  end if;\nend $hexa_run$;\n`;
 }
 writeFileSync(new URL(FULL, fullDir), full);
 const sha = createHash('sha256').update(Buffer.from(full, 'utf8')).digest('hex');
