@@ -398,6 +398,7 @@ function fallAt(f: number): { h: number; v: number } {
   }
   return { h: 0, v: 0 };
 }
+const foot0 = (d: WorldSquad) => !!d.foot && !d.chute;
 const backOut = (x: number) => { const c = 1.9; const u = Math.min(1, Math.max(0, x)) - 1; return 1 + (c + 1) * u * u * u + c * u * u; };
 
 /** Collects static geometry per material and merges it: thousands of props, a few draw calls. */
@@ -434,7 +435,7 @@ class Batch {
   }
 }
 
-type SquadObj = { stuck?: number; landT?: number; bank?: number; tiltV?: number; ringK?: number; car: THREE.Group; veh: Vehicle; avatar: Avatar; chute: THREE.Group; parked: Vehicle | null; hpBar: THREE.Sprite; hpKey: string; aimRing: THREE.Mesh;
+type SquadObj = { aimDir?: number; aimT?: number; stuck?: number; landT?: number; bank?: number; tiltV?: number; ringK?: number; car: THREE.Group; veh: Vehicle; avatar: Avatar; chute: THREE.Group; parked: Vehicle | null; hpBar: THREE.Sprite; hpKey: string; aimRing: THREE.Mesh;
   ring: THREE.Mesh; label: THREE.Sprite; target: THREE.Vector3; heading: number; turn: number; data: WorldSquad; sig: string; y: number;
   wasChute?: boolean; wasDown?: boolean; wasFree?: boolean; spd?: number };
 type Bldg = {
@@ -505,6 +506,7 @@ export class WorldScene {
   private routeTo: THREE.Vector3 | null = null;
   private routePts: THREE.Vector3[] | null = null;
   private routeSegs: THREE.Mesh[] = [];
+  private floaters: { sp: THREE.Sprite; t0: number }[] = [];
   private trees: { p: THREE.Vector3; s: number; palm: boolean }[] = [];
   private treeMeshes: THREE.InstancedMesh[] = [];
   private treeHidden = '';
@@ -1447,17 +1449,38 @@ export class WorldScene {
     m.map?.dispose(); m.map = new THREE.CanvasTexture(c); m.map.colorSpace = THREE.SRGBColorSpace; m.needsUpdate = true;
   }
 
-  /** a shot between two squads (by key or squad number); everyone sees the tracer */
-  shot(from: string | number, to: string | number, hit: boolean) {
-    const find = (k: string | number) => [...this.squads.values()].find((o) => o.data.key === k || o.data.number === Number(k));
-    const A = find(from); const B = find(to);
+  private findSquad(k: string | number) { return [...this.squads.values()].find((o) => o.data.key === k || o.data.number === Number(k)); }
+  private muzzle(A: SquadObj) { const a = A.car.position.clone(); a.y += A.data.foot ? 1.55 : 1.8; a.x -= Math.sin(A.heading) * 0.9; a.z -= Math.cos(A.heading) * 0.9; return a; }
+  /**
+   * The trigger is pulled: the shooter turns to the target and shoulders the rifle, the muzzle flashes and the tracer
+   * flies. Shown at once on the shooter's own phone (before the server has ruled on hit or miss).
+   */
+  fire(from: string | number, to: string | number, weapon = 'pistol') {
+    const A = this.findSquad(from); const B = this.findSquad(to);
     if (!A || !B || !A.car.visible) return;
-    const a = A.car.position.clone(); a.y += A.data.foot ? 1.5 : 1.8;
     const b = B.car.position.clone(); b.y += B.data.foot ? 1.2 : 1.3;
-    if (!hit) b.add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 1.5, (Math.random() - 0.5) * 3));
-    this.vfx.shot(a, b, hit);
-    if (!A.data.me) this.amb.at('shot', a);
+    A.aimDir = Math.atan2(-(b.x - A.car.position.x), -(b.z - A.car.position.z)); A.aimT = performance.now();
+    this.vfx.fire(this.muzzle(A), b, weapon);
+    if (!A.data.me) this.amb.at('shot', A.car.position); else this.kick(weapon.includes('sniper') ? 0.16 : weapon.includes('shotgun') ? 0.14 : 0.06);
     if (A.data.foot) { A.avatar.userData.aimAt = performance.now(); A.avatar.userData.firedAt = performance.now(); }
+  }
+  /** the server's ruling arrives: sparks, a flinch and the damage number on a hit — dust beside the target on a miss */
+  impact(to: string | number, hit: boolean, o: { dmg?: number; crit?: boolean; ko?: boolean } = {}) {
+    const B = this.findSquad(to); if (!B || !B.car.visible) return;
+    const b = B.car.position.clone(); b.y += B.data.foot ? 1.2 : 1.3;
+    if (!hit) b.add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 1.2 - 0.6, (Math.random() - 0.5) * 3));
+    this.vfx.impact(b, hit, !!o.crit);
+    if (!hit) return;
+    B.tiltV = (B.tiltV ?? 0) + (this.reduced ? 0 : 5.5); // flinch
+    if (o.dmg && this.mode === 'follow' && !B.data.me) {
+      const sp = labelSprite(o.ko ? 'KNOCKED' : `-${o.dmg}`, o.crit || o.ko ? '#ffd23d' : '#ffffff', 'rgba(0,0,0,0)', o.crit || o.ko ? 1.15 : 0.9, true);
+      sp.position.copy(b).add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 1.4, (Math.random() - 0.5) * 0.8));
+      this.scene.add(sp); this.floaters.push({ sp, t0: performance.now() });
+    }
+  }
+  /** a shot between two other squads, already ruled on by the server (everyone sees the tracer and the result) */
+  shot(from: string | number, to: string | number, hit: boolean, o: { w?: string; dmg?: number; crit?: boolean; ko?: boolean } = {}) {
+    this.fire(from, to, o.w); this.impact(to, hit, o);
   }
 
   /** the safe zone: the blue wall closes in smoothly while it shrinks (Free Fire style); white circle = next zone */
@@ -1817,6 +1840,11 @@ export class WorldScene {
         let dh = hd - o.heading; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
         o.heading += dh * Math.min(1, dt * 8); turn = dh / Math.max(dt, 0.016);
       }
+      // shooting: face the target (and keep facing it while strafing) for a moment after each shot
+      if (o.aimDir !== undefined && performance.now() - (o.aimT || 0) < 900 && foot0(d)) {
+        let dh = o.aimDir - o.heading; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
+        o.heading += dh * Math.min(1, dt * 18) - (step.lengthSq() > 0.0004 ? 0 : 0); turn = 0;
+      }
       o.car.rotation.y = o.heading;
       // nobody drives indoors: a squad that is inside a building is on foot, its buggy waits at the entrance
       const indoor = !d.foot && !d.chute && (d.level || 0) === 0 ? buildingAt(this.mapData, o.car.position.x / S + 0.5, o.car.position.z / S + 0.5) : null;
@@ -1870,7 +1898,7 @@ export class WorldScene {
       if (freefall) tiltWant = -1.34 - Math.min(0.22, spd / 45) + (sinceJump < 1.3 && !this.reduced ? (1.3 - sinceJump) * 0.9 * Math.cos(sinceJump * 5) : 0);
       else if (flare) tiltWant = 0.12;
       if (freefall) { o.avatar.rotation.x += (tiltWant - o.avatar.rotation.x) * Math.min(1, dt * 5); o.tiltV = 0; }
-      else { o.tiltV = (o.tiltV ?? 0) + ((tiltWant - o.avatar.rotation.x) * 26 - (o.tiltV ?? 0) * 3.6) * dt; o.avatar.rotation.x += (o.tiltV ?? 0) * dt; if (!d.chute && sinceLand > 0.4) { o.avatar.rotation.x *= 1 - Math.min(1, dt * 10); o.tiltV = 0; } }
+      else { o.tiltV = (o.tiltV ?? 0) + ((tiltWant - o.avatar.rotation.x) * 26 - (o.tiltV ?? 0) * 3.6) * dt; o.avatar.rotation.x += (o.tiltV ?? 0) * dt; if (!d.chute && sinceLand > 0.4) o.tiltV = (o.tiltV ?? 0) * (1 - Math.min(1, dt * 9)); }
       o.avatar.rotation.z = d.chute ? (freefall ? (o.bank ?? 0) * 1.5 + (sinceJump < 1.3 && !this.reduced ? Math.sin(sinceJump * 6) * (1.3 - sinceJump) * 0.35 : 0) : (o.bank ?? 0) * 0.7 + sway * 1.4) : 0;
       o.avatar.position.y += ((freefall ? 0.9 : 0) - o.avatar.position.y) * Math.min(1, dt * 6);
       // the ring marks the spot on the ground right under a falling squad (where it would land now)
@@ -2013,8 +2041,13 @@ export class WorldScene {
       this.plane.rotation.y = Math.atan2(-(Bp.x - A.x), -(Bp.z - A.z));
       if (!this.reduced) animatePlane(this.plane, t);
     } else if (this.plane) this.plane.visible = false;
-    // gun tracers fade in a blink
+    // gun tracers fade in a blink; damage numbers float up and fade
     this.vfx.update(dt);
+    for (let i = this.floaters.length - 1; i >= 0; i--) {
+      const fl = this.floaters[i]; const u = (performance.now() - fl.t0) / 850;
+      if (u >= 1) { this.scene.remove(fl.sp); fl.sp.material.map?.dispose(); fl.sp.material.dispose(); this.floaters.splice(i, 1); continue; }
+      fl.sp.position.y += dt * 1.6; fl.sp.material.opacity = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
+    }
     if (!this.reduced) this.zoneTime.value = t;
     if (this.zoneData?.shrink_until && now - this.zoneT > 120) { this.zoneT = now; this.drawZone(); }
 

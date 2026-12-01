@@ -137,23 +137,34 @@ export class VFX {
     }
   }
 
-  /** gunshot: muzzle flash, tracer, and sparks (hit) or a dust puff (miss) */
-  shot(a: THREE.Vector3, b: THREE.Vector3, hit: boolean) {
-    const s = this.pool.find((x) => !x.busy) || this.pool.reduce((o, x) => (x.t0 < o.t0 ? x : o));
-    s.busy = true; s.t0 = performance.now(); s.dur = 160;
-    const len = a.distanceTo(b);
-    s.tracer.position.copy(a).add(b).multiplyScalar(0.5);
-    s.tracer.quaternion.setFromUnitVectors(UP, this.v.copy(b).sub(a).normalize());
-    s.tracer.scale.set(0.045, len, 0.045); s.tracer.visible = true;
-    s.flash.position.copy(a); s.flash.scale.setScalar(0.2); s.flash.visible = true;
-    this.burst(a, { count: 5, color: 0xffd27a, intensity: 2.4, speed: 3, life: 0.1, size: 0.25 });
+  /** the shot leaving the barrel: muzzle flash, smoke wisp and a tracer whose look depends on the weapon */
+  fire(a: THREE.Vector3, b: THREE.Vector3, weapon = 'pistol') {
+    const heavy = weapon.includes('sniper'); const pellets = weapon.includes('shotgun') ? 5 : 1;
+    for (let n = 0; n < pellets; n++) {
+      const s = this.pool.find((x) => !x.busy) || this.pool.reduce((o, x) => (x.t0 < o.t0 ? x : o));
+      s.busy = true; s.t0 = performance.now(); s.dur = heavy ? 260 : weapon.includes('smg') ? 110 : 150;
+      const e = pellets > 1 ? this.v2.copy(b).add(this.v.set((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 1.6)) : this.v2.copy(b);
+      const len = a.distanceTo(e);
+      s.tracer.position.copy(a).add(e).multiplyScalar(0.5);
+      s.tracer.quaternion.setFromUnitVectors(UP, this.v.copy(e).sub(a).normalize());
+      const w = heavy ? 0.075 : pellets > 1 ? 0.03 : 0.045;
+      s.tracer.scale.set(w, len, w); s.tracer.visible = true;
+      s.flash.position.copy(a); s.flash.scale.setScalar(heavy ? 0.34 : 0.2); s.flash.visible = n === 0;
+    }
+    this.burst(a, { count: heavy ? 9 : 5, color: 0xffd27a, intensity: 2.4, speed: 3, life: 0.1, size: 0.25 });
+    this.burst(a, { soft: true, count: 3, color: 0xd9d4cc, intensity: 0.7, speed: 0.8, up: 0.8, life: 0.5, size: 0.35, drag: 2.5, grow: 1.2 });
+  }
+  /** where it lands: sparks and a flash on a hit, a puff of dust on a miss */
+  impact(b: THREE.Vector3, hit: boolean, crit = false) {
     if (hit) {
-      this.burst(b, { count: 22, color: 0xff6a3d, intensity: 3.2, speed: 7, up: 2, life: 0.35, size: 0.28, gravity: -14, drag: 2 });
-      this.burst(b, { count: 4, color: 0xffffff, intensity: 2, speed: 2, life: 0.12, size: 0.5 });
+      this.burst(b, { count: crit ? 34 : 22, color: crit ? 0xffd23d : 0xff6a3d, intensity: 3.2, speed: crit ? 9 : 7, up: 2, life: 0.35, size: 0.28, gravity: -14, drag: 2 });
+      this.burst(b, { count: 4, color: 0xffffff, intensity: 2, speed: 2, life: 0.12, size: crit ? 0.8 : 0.5 });
     } else {
       this.burst(b, { soft: true, count: 10, color: 0xb9ab94, intensity: 0.85, speed: 1.6, up: 1.2, life: 0.8, size: 0.7, gravity: -1, drag: 2.5, grow: 1.4 });
     }
   }
+  /** gunshot seen from elsewhere: the shot and where it lands in one go */
+  shot(a: THREE.Vector3, b: THREE.Vector3, hit: boolean, weapon = 'pistol', crit = false) { this.fire(a, b, weapon); this.impact(b, hit, crit); }
   /** free fall: air streaks rushing past the diver (call every frame while falling; `rate` 0..1) */
   wind(at: THREE.Vector3, up: number, rate = 1) {
     this.windAcc += rate * this.density * 1.6;

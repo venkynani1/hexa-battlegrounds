@@ -616,7 +616,9 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const fireBusy = useRef(false);
   const targetRef = useRef(target); targetRef.current = target;
   const sendShot = useShots(s.arena.id, (sh: Shot) => {
-    sceneRef.current?.shot(sh.a, sh.b, sh.hit);
+    // own shots were drawn the instant the trigger was pulled: only the server's ruling is added here
+    if (sh.a === s.team.number && (sh as any).mine) sceneRef.current?.impact(sh.b, sh.hit, sh);
+    else sceneRef.current?.shot(sh.a, sh.b, sh.hit, sh);
     if (sh.b === s.team.number && sh.hit) {
       // hit from a direction: show it on the screen edge
       const from = squads.find((x: any) => x.number === sh.a);
@@ -634,9 +636,11 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
     if (reloadAt > performance.now()) return;
     fireBusy.current = true;
     try {
+      // the shot is seen and heard the moment the trigger is pulled; hit or miss follows from the server
+      sceneRef.current?.fire(s.team.number, tg.number, weapon.id);
+      sfx.weapon(weapon.id); buzz(10);
       const r = await rpc<any>('squad_fire', { p_token: token, p_target: tg.id });
-      sfx.weapon(); buzz(10);
-      sendShot({ a: s.team.number, b: tg.number, hit: r.hit, crit: r.crit, dmg: r.dmg, ko: r.knocked, w: r.weapon?.id });
+      sendShot({ a: s.team.number, b: tg.number, hit: r.hit, crit: r.crit, dmg: r.dmg, ko: r.knocked, w: r.weapon?.id, mine: true } as Shot);
       setAmmo(r.mag);
       if (r.out_of_ammo) toast(`Out of ${AMMO_NAME[r.weapon?.ammo] || 'ammo'} — switched to ${r.weapon?.name || 'the pistol'}`, 'warn');
       if (r.reload_until) { setReloadAt(performance.now() + Math.max(300, msUntil(r.reload_until))); sfx.tap(); }

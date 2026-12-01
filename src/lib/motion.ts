@@ -118,7 +118,8 @@ export function useShots(arenaId: string | null | undefined, onShot: (s: Shot) =
     chan.current = c;
     return () => { supabase!.removeChannel(c); chan.current = null; };
   }, [arenaId]);
-  return (s: Shot) => { chan.current?.send({ type: 'broadcast', event: 's', payload: s }); cb.current(s); };
+  // others get the shot without the shooter's private `mine` mark (their screens draw the whole shot)
+  return (s: Shot) => { const { mine, ...pub } = s as Shot & { mine?: boolean }; void mine; chan.current?.send({ type: 'broadcast', event: 's', payload: pub }); cb.current(s); };
 }
 
 /**
