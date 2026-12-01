@@ -200,7 +200,7 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <Sheet open={open} onClose={onClose} title="Settings">
       <div className="col" style={{ gap: 14 }}>
-        <label className="check"><input type="checkbox" checked={!muted} onChange={(e) => { unlockAudio(); setMuted(!e.target.checked); setM(!e.target.checked); sfx.tap(); }} /> Sound effects</label>
+        <label className="check"><input type="checkbox" checked={!muted} onChange={(e) => { unlockAudio(); setMuted(!e.target.checked); setM(!e.target.checked); sfx.tap(); }} /> Sound</label>
         <label className="check"><input type="checkbox" checked={amb} onChange={(e) => { unlockAudio(); setAmbience(e.target.checked); setAmb(e.target.checked); }} /> Campus ambience <small className="muted">(wind, birds, engines, water)</small></label>
         <div className="field"><label htmlFor="vol">Volume</label>
           <input id="vol" type="range" min={0} max={1} step={0.1} value={vol} onChange={(e) => { setVolume(Number(e.target.value)); setV(Number(e.target.value)); sfx.tap(); }} />

@@ -85,7 +85,8 @@ export class Ambience {
     loop(brown, filt('lowpass', 300), gain(0.25), brd);
     // free fall: a roar of wind; canopy: softer wind with a flutter
     const ff = bed('freefall');
-    const rush = gain(0.22); loop(this.white, filt('bandpass', 700, 0.4), rush, ff); lfo(rush.gain, 0.7, 0.05);
+    const rush = gain(0.22); loop(this.white, filt('bandpass', 500, 0.4), rush, ff); lfo(rush.gain, 0.7, 0.05);
+    loop(brown, filt('lowpass', 300), gain(0.2), ff); // the low roar under the hiss
     const ch = bed('chute');
     const flap = gain(0.06); loop(this.white, filt('bandpass', 380, 0.8), flap, ch); lfo(flap.gain, 7, 0.05);
     loop(this.white, filt('lowpass', 500), gain(0.05), ch);
@@ -110,7 +111,9 @@ export class Ambience {
     const pn = ctx.createPanner();
     pn.panningModel = this.lowEnd ? 'equalpower' : 'HRTF'; pn.distanceModel = 'inverse';
     pn.refDistance = ref; pn.maxDistance = max; pn.rolloffFactor = rolloff;
-    this.setPos(pn, p); pn.connect(this.out!);
+    // a new source starts AT its point (gliding there would play a gunshot's transient from the world origin)
+    if (pn.positionX) { pn.positionX.value = p.x; pn.positionY.value = p.y; pn.positionZ.value = p.z; } else (pn as any).setPosition(p.x, p.y, p.z);
+    pn.connect(this.out!);
     return pn;
   }
   private setPos(pn: PannerNode, p: Vec) {
@@ -132,11 +135,12 @@ export class Ambience {
       L.upX.setTargetAtTime(f.up.x, now, 0.03); L.upY.setTargetAtTime(f.up.y, now, 0.03); L.upZ.setTargetAtTime(f.up.z, now, 0.03);
     } else { L.setPosition(f.cam.x, f.cam.y, f.cam.z); L.setOrientation(f.fwd.x, f.fwd.y, f.fwd.z, f.up.x, f.up.y, f.up.z); }
     // beds: crossfade to the current situation
+    const prev = this.scene;
     if (f.scene !== this.scene) this.scene = f.scene;
     const level: Record<string, number> = { outdoor: 0, indoor: 0, board: 0, freefall: 0, chute: 0 };
     level[f.scene] = 1;
     if (f.scene === 'chute') level.outdoor = 0.35; // the campus fades in as you come down
-    for (const [k, gnode] of Object.entries(this.beds)) gnode.gain.setTargetAtTime(level[k], now, f.scene === 'freefall' || this.scene === 'freefall' ? 0.25 : 0.8);
+    for (const [k, gnode] of Object.entries(this.beds)) gnode.gain.setTargetAtTime(level[k], now, f.scene === 'freefall' || prev === 'freefall' ? 0.25 : 0.8);
     // birdsong outdoors on the ground, now and then from somewhere around you
     if (f.scene === 'outdoor' && performance.now() > this.nextBird) {
       this.nextBird = performance.now() + 2500 + Math.random() * 6000;
@@ -162,7 +166,7 @@ export class Ambience {
       const rpm = Math.min(1, e.speed / 14);
       v.osc.frequency.setTargetAtTime(38 + rpm * 70, now, 0.15); v.sub.frequency.setTargetAtTime(19 + rpm * 35, now, 0.15);
       v.lp.frequency.setTargetAtTime(220 + rpm * 900, now, 0.15);
-      v.gain.gain.setTargetAtTime(0.025 + rpm * 0.06, now, 0.2);
+      v.gain.gain.setTargetAtTime(0.008 + rpm * 0.022, now, 0.2); // engines sit under the action, not over it
       this.setPos(v.panner, e.p);
     }
     // the drop plane, heard from below while it crosses
@@ -187,19 +191,22 @@ export class Ambience {
   }
 
   /** a one-shot at a point in the world: rival gunshots, airdrop landings, canopy opening */
-  at(kind: 'shot' | 'thud' | 'chute' | 'land', p: Vec) {
+  at(kind: 'shot' | 'thud' | 'chute' | 'land', p: Vec, weapon?: string) {
     if (this.disposed || isMuted() || !this.ensure() || !this.ctx || !this.white) return;
     const ctx = this.ctx; const t0 = ctx.currentTime;
     const pn = this.panner(p, kind === 'shot' ? 8 : 6, kind === 'shot' ? 400 : 200, kind === 'shot' ? 1.1 : 1.4);
     const src = ctx.createBufferSource(); src.buffer = this.white;
     const f = ctx.createBiquadFilter(); const g = ctx.createGain();
-    const spec = { shot: { type: 'bandpass', freq: 1800, dur: 0.18, gain: 0.7 }, thud: { type: 'lowpass', freq: 220, dur: 0.6, gain: 0.9 }, chute: { type: 'bandpass', freq: 500, dur: 0.45, gain: 0.5 }, land: { type: 'lowpass', freq: 400, dur: 0.3, gain: 0.5 } }[kind];
+    const w = weapon || '';
+    const shotSpec = w.includes('sniper') ? { freq: 1300, dur: 0.45 } : w.includes('shotgun') ? { freq: 900, dur: 0.32 } : w.includes('smg') ? { freq: 2600, dur: 0.09 } : w.includes('ar') ? { freq: 2200, dur: 0.12 } : { freq: 1800, dur: 0.18 };
+    // the canopy opening is a low whump of cloth catching air, not a hiss
+    const spec = { shot: { type: 'bandpass', freq: shotSpec.freq, dur: shotSpec.dur, gain: 0.3 }, thud: { type: 'lowpass', freq: 220, dur: 0.6, gain: 0.9 }, chute: { type: 'lowpass', freq: 250, dur: 0.35, gain: 1.0 }, land: { type: 'lowpass', freq: 400, dur: 0.3, gain: 0.5 } }[kind];
     f.type = spec.type as BiquadFilterType; f.frequency.value = spec.freq;
     g.gain.setValueAtTime(spec.gain, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + spec.dur);
     src.connect(f).connect(g).connect(pn); src.start(t0, Math.random() * 1.5); src.stop(t0 + spec.dur + 0.05);
     if (kind === 'thud' || kind === 'shot') { // body: a low knock
       const o = ctx.createOscillator(); o.frequency.setValueAtTime(kind === 'shot' ? 160 : 70, t0); o.frequency.exponentialRampToValueAtTime(kind === 'shot' ? 60 : 35, t0 + spec.dur);
-      const og = ctx.createGain(); og.gain.setValueAtTime(kind === 'shot' ? 0.25 : 0.5, t0); og.gain.exponentialRampToValueAtTime(0.0001, t0 + spec.dur);
+      const og = ctx.createGain(); og.gain.setValueAtTime(kind === 'shot' ? 0.12 : 0.5, t0); og.gain.exponentialRampToValueAtTime(0.0001, t0 + spec.dur);
       o.connect(og).connect(pn); o.start(t0); o.stop(t0 + spec.dur + 0.05);
     }
     setTimeout(() => { try { pn.disconnect(); } catch { /* gone */ } }, (spec.dur + 0.5) * 1000);

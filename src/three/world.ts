@@ -1434,7 +1434,7 @@ export class WorldScene {
     const b = B.car.position.clone(); b.y += B.data.foot ? 1.2 : 1.3;
     A.aimDir = Math.atan2(-(b.x - A.car.position.x), -(b.z - A.car.position.z)); A.aimT = performance.now();
     this.vfx.fire(this.muzzle(A), b, weapon);
-    if (!A.data.me) this.amb.at('shot', A.car.position); else this.kick(weapon.includes('sniper') ? 0.16 : weapon.includes('shotgun') ? 0.14 : 0.06);
+    if (!A.data.me) this.amb.at('shot', A.car.position, weapon); else this.kick(weapon.includes('sniper') ? 0.16 : weapon.includes('shotgun') ? 0.14 : 0.06);
     if (A.data.foot) { A.avatar.userData.aimAt = performance.now(); A.avatar.userData.firedAt = performance.now(); }
   }
   /** the server's ruling arrives: sparks, a flinch and the damage number on a hit — dust beside the target on a miss */
