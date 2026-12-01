@@ -71,7 +71,7 @@ export function BoardingBeat({ s, colors }: { s: any; colors?: string[] }) {
 // Real footage of an airliner taking off (public/video/takeoff.mp4 — see public/video/README.md for the
 // spec and the licence rules). It is optional: when the file is not there, cannot be decoded or autoplay is
 // refused, the 3D take-off underneath is simply left showing.
-const TAKEOFF = { mp4: '/video/takeoff.mp4', webm: '/video/takeoff.webm', poster: '/video/takeoff.jpg', max: 9 };
+const TAKEOFF = { mp4: '/video/takeoff.mp4', portrait: '/video/takeoff-portrait.mp4', webm: '/video/takeoff.webm', poster: '/video/takeoff.jpg', max: 9 };
 let takeoffProbe: Promise<boolean> | null = null;
 /** one HEAD request per page load; a missing file on a single-page host answers 200 text/html, so the type is checked */
 export function takeoffAvailable(): Promise<boolean> {
@@ -81,6 +81,13 @@ export function takeoffAvailable(): Promise<boolean> {
       .catch(() => false);
   }
   return takeoffProbe;
+}
+let portraitProbe: Promise<boolean> | null = null;
+/** phones held upright play the portrait cut of the clip when there is one */
+function portraitClip(): Promise<boolean> {
+  if (typeof window === 'undefined' || window.innerHeight < window.innerWidth * 1.15) return Promise.resolve(false);
+  if (!portraitProbe) portraitProbe = fetch(TAKEOFF.portrait, { method: 'HEAD' }).then((r) => r.ok && /^video\//i.test(r.headers.get('content-type') || '')).catch(() => false);
+  return portraitProbe;
 }
 
 /**
@@ -92,10 +99,11 @@ export function TakeoffVideo({ t0, label, skippable }: { t0: number; label?: str
   const ref = useRef<HTMLVideoElement>(null);
   const [mode, setMode] = useState<'wait' | 'play' | 'out' | 'off'>(() => (t0 && serverTime() - t0 < TAKEOFF.max * 1000 ? 'wait' : 'off'));
   const [seen, setSeen] = useState(false);   // a frame is on screen
+  const [tall, setTall] = useState(false);   // play the portrait cut (phone held upright)
   useEffect(() => {
     if (mode !== 'wait') return;
     let alive = true;
-    takeoffAvailable().then((ok) => { if (alive) setMode(ok && serverTime() - t0 < TAKEOFF.max * 1000 ? 'play' : 'off'); });
+    Promise.all([takeoffAvailable(), portraitClip()]).then(([ok, tall]) => { if (!alive) return; setTall(tall); setMode(ok && serverTime() - t0 < TAKEOFF.max * 1000 ? 'play' : 'off'); });
     return () => { alive = false; };
   }, []);
   useEffect(() => {
@@ -124,9 +132,9 @@ export function TakeoffVideo({ t0, label, skippable }: { t0: number; label?: str
   useEffect(() => { if (mode === 'out') { const t = setTimeout(() => setMode('off'), 450); return () => clearTimeout(t); } }, [mode]);
   if (mode === 'off' || mode === 'wait') return null;
   return (
-    <div className={`takeoff-video ${mode === 'out' ? 'out' : ''} ${seen ? 'on' : ''}`} data-testid="takeoff-video">
+    <div className={`takeoff-video ${mode === 'out' ? 'out' : ''} ${seen ? 'on' : ''} ${tall ? 'tall' : ''}`} data-testid="takeoff-video">
       <video ref={ref} muted playsInline autoPlay preload="auto" poster={TAKEOFF.poster} disablePictureInPicture aria-label="An airliner taking off">
-        <source src={TAKEOFF.mp4} type="video/mp4" />
+        <source src={tall ? TAKEOFF.portrait : TAKEOFF.mp4} type="video/mp4" />
         <source src={TAKEOFF.webm} type="video/webm" />
       </video>
       {label && <div className="tv-label"><span>✈ Take-off</span><b>{label}</b></div>}
