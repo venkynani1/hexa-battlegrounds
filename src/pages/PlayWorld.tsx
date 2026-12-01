@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { friendly, rpc, store } from '../lib/api';
 import { feedText, floorLabel, floorName, locName, MapData, MATCH_PHASES, ROLES, ROLE_ORDER, Role, TIER_COLOR, lootText, GUNS, AMMO_NAME, LOOT_LEVEL } from '../lib/game';
-import { alongPath, onRoute, POLL_EXTRAPOLATE, predict, rivalMap, Shot, useRivals, useShots, useSquadLink } from '../lib/motion';
+import { alongPath, onRoute, useSquadMarker, POLL_EXTRAPOLATE, predict, rivalMap, Shot, useRivals, useShots, useSquadLink } from '../lib/motion';
 import { inBuilding } from '../lib/walls';
 import { doorHalf, moveBody, R_BUGGY, R_FOOT } from '../lib/collide';
 import { WORLD_S } from '../lib/layout';
@@ -357,7 +357,13 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const sceneRef = useRef<WorldScene | null>(null);
   const [zoom] = useState(1);
   const [mapOpen, setMapOpen] = useState(false);
-  const [marker, setMarker] = useState<XY | null>(null);
+  const [marker, setMarkerLocal] = useState<XY | null>(null);
+  // the marker is the squad's: dropping or clearing it shows on every teammate's phone
+  const pinSend = useSquadMarker(s.team.id, (m) => {
+    if (!m) { setMarkerLocal(null); return; }
+    setMarkerLocal([m.x, m.y]); sfx.tap(); buzz(15); toast(`📍 ${m.by} marked a spot on the map`, 'info');
+  });
+  const setMarker = (m: XY | null) => { setMarkerLocal(m); pinSend(m, s.me.name || 'A teammate'); };
   const [engage, setEngage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [climbing, setClimbing] = useState<string | null>(null);
@@ -672,10 +678,18 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       const fp = rv ? [rv.x, rv.y] : from?.pos;
       const ang = fp ? Math.atan2(fp[0] - me.current.x, -(fp[1] - me.current.y)) - (me.current.yaw || 0) : 0;
       setHurt({ t: performance.now(), ang }); sfx.damage(); buzz(sh.crit ? [60, 40, 60] : 40);
-      if (sh.ko) { toast(`Squad ${sh.a} knocked your squad out!`, 'bad'); refresh(); }
+      lastHitBy.current = sh.a;
+      if (sh.ko) refresh(); // the server's state says whether we are really down (a broadcast alone could be faked)
     }
   });
   const [elim, setElim] = useState<{ t: number; n: number; pts: number } | null>(null);
+  const lastHitBy = useRef<number | null>(null);
+  const wasDown = useRef(s.team.state === 'recovery');
+  useEffect(() => {
+    const down = s.team.state === 'recovery';
+    if (down && !wasDown.current) toast(lastHitBy.current ? `Squad ${lastHitBy.current} knocked your squad out!` : 'Your squad is down — recovering', 'bad');
+    wasDown.current = down;
+  }, [s.team.state]);
   // firing (fps-shooter skill): shots on a scheduled clock at the gun's rate; one request may wait while another is
   // in flight; nothing is drawn while reloading; the server's ruling on an edge case is a miss, not an error
   const weaponRef = useRef(weapon); weaponRef.current = weapon;
@@ -829,7 +843,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   else if (s.team.state === 'recovery') primary = { icon: 'med', label: 'REVIVE', sub: 'recovery', tone: 'good', onClick: openMission };
   else if (isCaptain && dropsHere.length) primary = { icon: 'crate', label: 'CRACK', sub: dropsHere[0].tier === 'vault' ? 'VAULT' : `${dropsHere[0].tier} crate`, tone: 'gold', disabled: busy, onClick: () => act('captain_claim_airdrop', { p_airdrop: dropsHere[0].id }).then((r) => r && openMission()) };
   else if (isCaptain && inPlane && overCampus) primary = { icon: 'chute', label: 'JUMP', sub: 'now', tone: 'gold', disabled: busy,
-    onClick: () => act('captain_jump', {}).then((r) => { if (r) { sfx.go(); buzz([40, 30, 80]); toast('🪂 Jumped! Steer with the joystick — the parachute opens by itself', 'good'); setMarker(null); } }) };
+    onClick: () => act('captain_jump', {}).then((r) => { if (r) { sfx.go(); buzz([40, 30, 80]); toast('🪂 Jumped! Steer with the joystick — the parachute opens by itself', 'good'); setMarkerLocal(null); } }) };
   else if (isCaptain && here && here.kind !== 'stairs' && s.arena.phase === 'play') primary = { icon: 'box', label: 'OPEN BOX', sub: searchesLeft > 0 ? `${searchesLeft} left` : 'area empty', tone: 'primary', disabled: busy || searchesLeft <= 0 || s.team.state !== 'idle', onClick: () => act('captain_explore', {}).then((r) => r && openMission()) };
   const medkits = s.inventory?.medkit || 0;
   const jammers = s.inventory?.jammer || 0;
@@ -870,6 +884,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
         const altTxt = alt != null ? <b style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(alt / 5) * 5} m</b> : null;
         return { tone: 'info' as const, text: ph === 'free'
           ? <>🪂 FREE FALL {altTxt} · {isCaptain ? 'steer with the stick' : 'captain steers'}</>
+          : alt != null && alt < 2 || msUntil(s.team.land_at) < 300 ? <>🪂 Touching down…</> // the server confirms the landing a moment later
           : <>🪂 CANOPY {altTxt} · {isCaptain ? 'steer to the ring' : 'gliding in'} · <Countdown to={s.team.land_at} /></> };
       })()
     : zn.shrinking && outside ? { tone: 'bad', text: <>☢ The zone is closing in — {zoneRaw?.dps ?? 1} HP/s outside!</>, arrow: zoneArrow }

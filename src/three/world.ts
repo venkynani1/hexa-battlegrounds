@@ -507,6 +507,7 @@ export class WorldScene {
   private routePts: THREE.Vector3[] | null = null;
   private routeSegs: THREE.Mesh[] = [];
   private floaters: { sp: THREE.Sprite; t0: number; s: THREE.Vector3 }[] = [];
+  private tmpV = new THREE.Vector3();
   private trees: { p: THREE.Vector3; s: number; palm: boolean }[] = [];
   private treeMeshes: THREE.InstancedMesh[] = [];
   private treeHidden = '';
@@ -849,7 +850,7 @@ export class WorldScene {
       solidBox(c.p.x, c.p.z, 1.9, 4.4, c.a);
     });
     carBody.count = carCab.count = cars.length; carWheel.count = cars.length * 4;
-    carBody.castShadow = true; carBody.receiveShadow = true;
+    carBody.castShadow = this.quality === 'high'; carBody.receiveShadow = true;
     this.scene.add(carBody, carCab, carWheel);
 
     // ── open-ground features ──
@@ -1021,7 +1022,7 @@ export class WorldScene {
       }
     }
     trunks.count = crowns.count = nt; palmT.count = palmC.count = np;
-    for (const t of [trunks, crowns, palmT, palmC]) { t.castShadow = true; this.scene.add(t); }
+    for (const t of [trunks, crowns, palmT, palmC]) { t.castShadow = this.quality === 'high'; this.scene.add(t); }
     this.treeMeshes = [trunks, crowns, palmT, palmC];
 
     // landscaping: clipped shrubs under the trees and along the lots, with a few flowering beds — one draw call
@@ -1048,7 +1049,9 @@ export class WorldScene {
       this.scene.add(shrubs);
     }
 
-    batch.flush(this.scene);
+    // shadow pass budget (performance review): street props and parked cars cast shadows on High only; buildings,
+    // squads and vehicles still do on Balanced
+    batch.flush(this.scene, this.quality === 'high');
     collectInto(null);
 
     this.buildPlaces(map);
@@ -1290,6 +1293,22 @@ export class WorldScene {
       }
       // the lift: a glass cab in a steel frame — back panel, side glass, floor and lit roof, a call panel with
       // up/down arrows beside the doors and the floor number over them
+      // the finale floor is dressed for the occasion: a low stage, two banners and a lit sign with the room's name
+      const fin = this.locs.get(this.finalId);
+      if (fin && fin.building === b.id && (fin.level || 0) === f) {
+        const stageM = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.5, metalness: 0.3 });
+        const goldM = new THREE.MeshStandardMaterial({ color: 0xffc23d, emissive: 0xffa800, emissiveIntensity: 0.6, roughness: 0.4 });
+        const bannerM = new THREE.MeshStandardMaterial({ color: 0x1d4f91, emissive: 0x0b2a55, emissiveIntensity: 0.5, roughness: 0.8, side: THREE.DoubleSide });
+        const sw = Math.min(18, w * 0.6); const nz = c.z - d / 2 + 5;
+        bt.add(box, stageM, [c.x, y + 0.2, nz], 0, [sw, 0.4, 5]);                       // knee-high: walked over, not a wall
+        bt.add(box, goldM, [c.x, y + 0.42, nz + 2.45], 0, [sw, 0.05, 0.1]);
+        for (const sx of [-1, 1]) {
+          bt.add(box, bannerM, [c.x + sx * Math.min(12, w * 0.35), y + 2.4, c.z - d / 2 + 0.7], 0, [2.2, 4.2, 0.12]);
+          bt.add(box, goldM, [c.x + sx * Math.min(12, w * 0.35), y + 0.45, c.z - d / 2 + 0.7], 0, [2.2, 0.1, 0.14]);
+        }
+        const sg = labelSprite(fin.name.replace(/\s*\(.*\)$/, '').toUpperCase(), '#ffd56b', 'rgba(20,12,0,0.88)', 1.2);
+        sg.position.set(c.x, y + 3.5, c.z - d / 2 + 1.2); fg.add(sg);
+      }
       if (b.floors > 1) {
         const lx = st.x; const lz = st.z;
         for (const [ox, oz] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]] as const) fk.add('metal', box, 0x8d97a2, [lx + ox, y + FLOOR_H / 2, lz + oz], [0, 0, 0], [0.16, FLOOR_H, 0.16]);
@@ -2179,9 +2198,15 @@ export class WorldScene {
     const onMyFloor = (lvl: number, bldg: string | null) => (this.myLevel === 0 ? lvl === 0 : lvl === this.myLevel && bldg === this.myBldg);
     const ranked = ref ? this.labels.filter((lb) => onMyFloor(lb.level, lb.bldg)).map((lb) => ({ lb, d: Math.hypot(lb.pos.x - ref.x, lb.pos.z - ref.z) })).sort((a, b) => a.d - b.d) : [];
     const named = new Set(ranked.filter((r) => r.d > 8 && r.d < 90).slice(0, 4).map((r) => r.lb.id));
+    // declutter: a place name that would sit on a squad's tag on screen steps aside (the squad matters more)
+    const cw2 = this.canvas.clientWidth || 1; const ch2 = this.canvas.clientHeight || 1; const tp = this.tmpV;
+    const toScreen = (o: THREE.Object3D) => { o.getWorldPosition(tp); tp.project(this.camera); return tp.z < 1 ? [(tp.x + 1) / 2 * cw2, (1 - tp.y) / 2 * ch2] : null; };
+    const tags = [...this.squads.values()].filter((o) => o.car.visible && o.label.visible).map((o) => toScreen(o.label)).filter(Boolean) as number[][];
+    const crowded = (sp: THREE.Sprite) => { const q = toScreen(sp); return !!q && tags.some((t) => Math.abs(t[0] - q[0]) < 80 && Math.abs(t[1] - q[1]) < 28); };
     for (const lb of this.labels) {
       const m = lb.sprite.material as THREE.SpriteMaterial;
-      const want = !ref ? (lb.level === 0 && !lb.inB && !lb.id.endsWith('_stairs') ? 0.9 : 0) : named.has(lb.id) && !meObj?.data.hidden && !meObj?.data.chute ? 1 : 0; // no place tags while on board or in the air // big map: buildings carry their own sign, so only outdoor places get a tag
+      const want0 = !ref ? (lb.level === 0 && !lb.inB && !lb.id.endsWith('_stairs') ? 0.9 : 0) : named.has(lb.id) && !meObj?.data.hidden && !meObj?.data.chute ? 1 : 0; // no place tags while on board or in the air // big map: buildings carry their own sign, so only outdoor places get a tag
+      const want = want0 > 0 && tags.length && crowded(lb.sprite) ? 0 : want0;
       m.opacity += (want - m.opacity) * Math.min(1, dt * 6);
       lb.sprite.visible = m.opacity > 0.03;
     }

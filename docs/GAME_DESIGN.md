@@ -1,5 +1,50 @@
 # Game design
 
+## Current numbers (event build, migrations 1010–1060)
+The sections further down record how the design grew; where they disagree with this table, this table is current.
+
+**Two operations, one map.** Operation Siruseri and Operation Coimbatore share the same layout (10 buildings, 82 places);
+only the names differ. The finale room: Training Room 14 (Hexavarsity, level 3) · Tower D · Floor 5 (level 5, Coimbatore).
+The finale building has a second, north door facing the plaza.
+
+**60-minute match** (`_auto_preset('60')`), times from the host's Start:
+| | |
+|---|---|
+| Boarding (pilot walks in) | 4 s (`boarding_seconds`, 2–5) |
+| Flight (take-off clip, roles picked on board) | 40 s, then 6 s over the campus |
+| Play starts · plane pass | 0:50 · 55 s, everyone still on board jumps at 80 % |
+| Fall | 18 s: free fall to ~42 %, canopy, glide, flare |
+| Phases 1–4 | 3, 11, 20, 29 min after play starts (guns from phase 1, duels from phase 2) |
+| Zone rings | `zone_schedule` 12, 17, 24, 31 min after play starts, plus the phase targets (no long lull, no double shrink) |
+| Finale | minute 36 after play starts; rounds A, B, C ×3, D, E; ~1,600 finale points |
+| Results | lock → the projector shows champion and runner-up at once (no host action); unlocking pauses the autopilot until the host locks again |
+
+**Ranking** (also shown on the results screens): total points → finale points → challenges solved → fights won → squad number.
+Only the top 2 are named; every other squad sees its own numbers only.
+
+**Weapons** (`_gun`; damage per hit, crits ×2 at 12 %, sniper 20 %):
+| Gun | Damage | Range | Rate | Magazine | Reload | Starter ammo |
+|---|---|---|---|---|---|---|
+| Pistol | 3 | 0.055 | 650 ms | 12 | 1.6 s | unlimited |
+| SMG | 3 | 0.040 | 350 ms | 30 | 2.0 s | 60 |
+| Shotgun | 14 | 0.028 | 950 ms | 2 | 1.8 s | 10 |
+| Assault rifle | 4 | 0.075 | 420 ms | 30 | 2.3 s | 30 |
+| Sniper | 16 | 0.110 | 2.4 s | 5 | 2.6 s | 10 |
+
+Several squad members firing in the same second each deal less (×1, 0.75, 0.6, 0.5); a squad busy with a challenge takes
+half damage. A knockout pays **60** points (`kill_points`). Range is judged with 10 % slack. Zone damage: 2 HP every 2 s ×
+the stage factor [1, 1, 2, 3, 5, 8].
+
+**Loot.** The scattered amounts are 1.5× the earlier defaults (per 15 squads: 36 medkits, 18 shields, 3 snipers …), and every
+outdoor place gets two crates beside it once per match. Crates and landings are never inside a prop (fountain, pond, solar
+farm, parked cars).
+
+**Movement.** Walls, doors, furniture, trees and parked cars are solid (`src/lib/collide.ts`); buildings are entered on foot
+through their doors; buggies park at the entrance. Tap-to-run follows a route round the buildings (`_nav_path`), and its
+travel time follows the route length (at most 3× the straight line).
+
+**Squad marker.** Any squad member can drop a pin on the map (also in the plane); the whole squad sees it.
+
 ## Pillars
 1. **Every player matters.** Major missions split indispensable facts across Scout, Decoder and Intel Officer; only the Captain can submit. Nobody can solve alone, nobody is a spectator.
 2. **Nobody is eliminated.** 0 HP means Recovery (a short squad puzzle) and a respawn at 50 HP. The worst case is bounded by a timer.

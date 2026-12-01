@@ -160,3 +160,27 @@ export function onRoute(q: any, now = serverTime()): { x: number; y: number; vx:
   const spd = r.len / ((b - a) / 1000);
   return { x: r.x, y: r.y, vx: now < b ? r.dx * spd : 0, vy: now < b ? r.dy * spd : 0 };
 }
+
+/**
+ * The squad's shared map marker: whoever drops a pin (any role, also in the plane before the jump), the whole squad
+ * sees it. Presentation only, over the squad's own broadcast channel.
+ */
+export function useSquadMarker(teamId: string | null | undefined, onRemote: (m: { x: number; y: number; by: string } | null) => void) {
+  const chan = useRef<ReturnType<NonNullable<typeof supabase>['channel']> | null>(null);
+  const cb = useRef(onRemote); cb.current = onRemote;
+  useEffect(() => {
+    if (!supabase || !teamId) return;
+    const c = supabase.channel(`pin-${teamId}`, { config: { broadcast: { self: false, ack: false } } });
+    c.on('broadcast', { event: 'p' }, ({ payload }) => {
+      const p = payload as any;
+      if (p && p.clear === true) { cb.current(null); return; }
+      if (!p || typeof p.x !== 'number' || typeof p.y !== 'number' || p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return;
+      cb.current({ x: p.x, y: p.y, by: typeof p.by === 'string' ? p.by.slice(0, 24) : 'A teammate' });
+    });
+    c.subscribe(); chan.current = c;
+    return () => { supabase!.removeChannel(c); chan.current = null; };
+  }, [teamId]);
+  return (m: [number, number] | null, by: string) => {
+    chan.current?.send({ type: 'broadcast', event: 'p', payload: m ? { x: +m[0].toFixed(4), y: +m[1].toFixed(4), by } : { clear: true } });
+  };
+}
