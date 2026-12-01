@@ -1,0 +1,142 @@
+// 1040 · solid world: routes round the buildings, doors, buggies at entrances and in parking aisles.
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+
+let db; let host; let arena; let cap; let team;
+const MIG = new URL(process.env.SQL_DIR || '../supabase/migrations/', import.meta.url);
+async function call(fn, ...args) {
+  const ph = args.map((_, i) => `$${i + 1}`).join(', ');
+  const r = await db.query(`select ${fn}(${ph}) as r`, args.map((a) => (a !== null && typeof a === 'object' ? JSON.stringify(a) : a)));
+  return r.rows[0].r;
+}
+const one = async (sql, params = []) => (await db.query(sql, params)).rows[0];
+const all = async (sql, params = []) => (await db.query(sql, params)).rows;
+// does the segment a→b pass through the inside of rectangle r?
+const crosses = (a, b, r, pad = -0.0005) => {
+  let t0 = 0; let t1 = 1;
+  for (const [p, d, lo, hi] of [[a[0], b[0] - a[0], r.x0 - pad, r.x1 + pad], [a[1], b[1] - a[1], r.y0 - pad, r.y1 + pad]]) {
+    if (Math.abs(d) < 1e-12) { if (p <= lo || p >= hi) return false; continue; }
+    const u0 = (lo - p) / d; const u1 = (hi - p) / d;
+    t0 = Math.max(t0, Math.min(u0, u1)); t1 = Math.min(t1, Math.max(u0, u1));
+  }
+  return t0 + 1e-9 < t1;
+};
+const pts = (flat) => Array.from({ length: flat.length / 2 }, (_, i) => [flat[2 * i], flat[2 * i + 1]]);
+const place = async (x, y, extra = '') => db.query(`update teams set dropped = true, jump_at = null, land_at = null, state = 'idle', level = 0, bldg = null, travel_to = null,
+  pos_x = $2, pos_y = $3, pos_at = now() - interval '1 second', vel_x = 0, vel_y = 0, vehicle = 'none', hp = 100 ${extra} where id = $1`, [team, x, y]);
+
+before(async () => {
+  db = new PGlite();
+  await db.exec('create role anon nologin; create role authenticated nologin;');
+  for (const f of readdirSync(MIG).filter((f) => f.endsWith('.sql')).sort()) await db.exec(readFileSync(new URL(f, MIG), 'utf8'));
+  host = (await call('host_create_event', 'SOLID', 'Solid world', 'flightpass', 1)).token;
+  const cards = await call('host_fixed_cards', host, 'flightpass');
+  arena = (await call('host_overview', host)).arenas[0].id;
+  const toks = [];
+  for (const nm of ['Asha', 'Ben', 'Chen']) toks.push((await call('join_flight', 'SOLID', 1, cards.squads[0].pin, nm, true, true, null)).token);
+  await db.query(`update teams set ready = true where arena_id = $1 and number = 1`, [arena]);
+  await db.query(`update arenas set phase = 'shuttle', shuttle_arrive_at = now() + interval '40 seconds' where id = $1`, [arena]);
+  await db.query('select _tick($1, true)', [arena]);
+  await call('claim_role', toks[0], 'captain'); cap = toks[0];
+  await db.query(`update arenas set phase = 'roles', roles_deadline = now() where id = $1`, [arena]);
+  await db.query('select _tick($1, true)', [arena]);
+  team = (await one(`select id from teams where arena_id = $1 and number = 1`, [arena])).id;
+});
+
+test('navigation graph exists for both campuses and every ground place can be routed to from the main gate', async () => {
+  for (const campus of ['siruseri', 'coimbatore']) {
+    const n = await one(`select (select count(*) from nav_nodes where campus = $1) nodes, (select count(*) from nav_edges where campus = $1) edges`, [campus]);
+    assert.ok(Number(n.nodes) > 40 && Number(n.edges) > 400, `${campus}: ${JSON.stringify(n)}`);
+    const blds = await all(`select id, x0, y0, x1, y1, door_x from buildings_all where campus = $1`, [campus]);
+    const gate = await one(`select x, y from locations_all where campus = $1 and kind = 'gate' order by y desc limit 1`, [campus]);
+    const locs = await all(`select id, x, y, building from locations_all where campus = $1 and level = 0 and enabled and kind <> 'start'`, [campus]);
+    for (const l of locs) {
+      const path = (await one(`select _nav_path($1, $2, $3, $4, $5) p`, [campus, gate.x, Math.min(gate.y, 0.97), l.x, l.y])).p;
+      const P = path ? pts(path) : [[gate.x, Math.min(gate.y, 0.97)], [l.x, l.y]];
+      for (let i = 0; i < P.length - 1; i++) for (const b of blds) {
+        if (!crosses(P[i], P[i + 1], b)) continue;
+        // the only wall a route may cross is the destination's own doorway
+        const door = b.id === l.building && Math.abs(P[i][0] - b.door_x) < 0.002 && Math.abs(P[i + 1][0] - b.door_x) < 0.002;
+        const inside = b.id === l.building && P[i][1] < b.y1 && P[i + 1][1] < b.y1 && P[i][1] > b.y0 && P[i + 1][1] > b.y0;
+        assert.ok(door || inside, `${campus}: route to ${l.id} cuts through ${b.id} (leg ${i}: ${P[i]} → ${P[i + 1]})`);
+      }
+    }
+  }
+});
+
+test('an auto-run follows the route, takes longer than the straight line and never puts the squad inside another building', async () => {
+  const from = await one(`select x, y from locations where id = _campus_id('gate_1')`);
+  await place(from.x, 0.93);
+  // a ground-floor room on the far side of other buildings
+  const dest = await one(`select l.id, l.x, l.y, l.building from locations l where l.level = 0 and l.building is not null and l.kind <> 'stairs' and l.enabled order by l.y limit 1`);
+  const r = await call('captain_move', cap, dest.id);
+  const t = await one(`select travel_path, travel_path_to, travel_started_at, travel_arrive_at, travel_fx, travel_fy from teams where id = $1`, [team]);
+  assert.ok(t.travel_path && t.travel_path.length >= 8, 'a route was stored');
+  assert.equal(t.travel_path_to, dest.id);
+  const straight = Math.hypot(dest.x - t.travel_fx, dest.y - t.travel_fy);
+  const speed = straight / Number(r.seconds);
+  const P = pts(t.travel_path); let len = 0; for (let i = 0; i < P.length - 1; i++) len += Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]);
+  assert.ok(len > straight * 1.02, 'the route is longer than the straight line');
+  const secs = (new Date(t.travel_arrive_at) - new Date(t.travel_started_at)) / 1000;
+  assert.ok(Math.abs(secs - len / speed) / secs < 0.05, `travel time follows the route length (${secs} vs ${len / speed})`);
+  const blds = await all(`select id, x0, y0, x1, y1 from buildings`);
+  for (let k = 1; k < 20; k++) {
+    await db.query(`update teams set travel_started_at = now() - ($2 || ' seconds')::interval, travel_arrive_at = now() + ($3 || ' seconds')::interval where id = $1`, [team, String(secs * k / 20), String(secs * (1 - k / 20))]);
+    const xy = (await one(`select _team_xy(t) p from teams t where id = $1`, [team])).p;
+    for (const b of blds) if (b.id !== dest.building) assert.ok(!(xy[0] > b.x0 + 0.001 && xy[0] < b.x1 - 0.001 && xy[1] > b.y0 + 0.001 && xy[1] < b.y1 - 0.001), `at ${k}/20 the squad is inside ${b.id}`);
+  }
+  const st = await call('player_state', cap);
+  assert.ok(Array.isArray(st.team.travel_path), 'the phone gets the route');
+  const pos = await call('arena_positions', cap);
+  assert.ok(pos.squads.find((q) => q.id === team)?.path, 'the positions feed carries the route');
+  // arriving clears it
+  await db.query(`update teams set travel_arrive_at = now() - interval '1 second' where id = $1`, [team]);
+  await db.query('select _tick($1, true)', [arena]);
+  const done = await one(`select state, travel_path, location_id from teams where id = $1`, [team]);
+  assert.equal(done.state, 'idle'); assert.equal(done.travel_path, null); assert.equal(done.location_id, dest.id);
+});
+
+test('on foot a wall is crossed only at the door', async () => {
+  const b = await one(`select * from buildings where floors > 1 order by id limit 1`);
+  // against the west wall, well away from the door
+  await place(b.x0 - 0.004, (b.y0 + b.y1) / 2);
+  let r = await call('captain_steer', cap, b.x0 + 0.004, (b.y0 + b.y1) / 2, 0, 0);
+  assert.ok(r.x < b.x0, `walking through the west wall is refused (x = ${r.x})`);
+  // in through the doorway
+  await place(b.door_x, b.y1 + 0.004);
+  r = await call('captain_steer', cap, b.door_x, b.y1 - 0.004, 0, 0);
+  assert.ok(r.y < b.y1, 'walking in through the door is allowed');
+  // and out again; but not out through the back wall
+  await db.query(`update teams set pos_at = now() - interval '1 second' where id = $1`, [team]);
+  r = await call('captain_steer', cap, b.door_x, b.y1 + 0.004, 0, 0);
+  assert.ok(r.y > b.y1, 'walking out through the door is allowed');
+  await place(b.door_x, b.y0 + 0.004);
+  r = await call('captain_steer', cap, b.door_x, b.y0 - 0.004, 0, 0);
+  assert.ok(r.y > b.y0, 'walking out through the back wall is refused');
+});
+
+test('a buggy sent to a place indoors is parked at the entrance when it arrives', async () => {
+  const dest = await one(`select l.id, b.door_x, b.y1 from locations l join buildings b on b.id = l.building where l.level = 0 and l.kind = 'building' and l.enabled order by l.id limit 1`);
+  await place(0.47, 0.8, `, vehicle = 'in', buggy_x = 0.47, buggy_y = 0.8`);
+  await call('captain_move', cap, dest.id);
+  await db.query(`update teams set travel_arrive_at = now() - interval '1 second' where id = $1`, [team]);
+  await db.query('select _tick($1, true)', [arena]);
+  const t = await one(`select vehicle, buggy_x, buggy_y, location_id from teams where id = $1`, [team]);
+  assert.equal(t.location_id, dest.id); assert.equal(t.vehicle, 'parked');
+  assert.ok(Math.abs(t.buggy_x - dest.door_x) < 0.001 && t.buggy_y > dest.y1, 'the buggy waits outside the door');
+});
+
+test('buggies wait in a parking aisle, and no ground place stands in the water', async () => {
+  for (let n = 1; n <= 16; n++) {
+    const p = (await one(`select _buggy_bay($1, 0.3, 0.8) p`, [n])).p;
+    const f = (p[1] - 0.83) / 0.12;
+    assert.ok(f > 0.4 && f < 0.6, `squad ${n}: bay in the middle aisle (${f})`);
+  }
+  for (const campus of ['siruseri', 'coimbatore']) {
+    const wet = await all(`select id from locations_all where campus = $1 and level = 0 and building is null
+       and ((x - 0.47) ^ 2 + (y - 0.44) ^ 2 < 0.022 ^ 2 or ((x - 0.06) / 0.035) ^ 2 + ((y - 0.9) / 0.05) ^ 2 < 1)`, [campus]);
+    assert.deepEqual(wet, [], `${campus}: places in the fountain or the pond`);
+  }
+});
