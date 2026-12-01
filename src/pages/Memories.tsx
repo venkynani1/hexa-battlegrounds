@@ -44,7 +44,8 @@ export default function Memories({ preview, previewMap }: { preview?: Mem; previ
     listCaptures(`${m.event.code}|${m.team.id}|${m.me.name}`).then(setCaps);
     setPost(linkedinPost(m));
     // the campus outline for the places card (the event's own map); the card falls back to a list without it
-    if (map === undefined) rpc<MapData>('map_data', { p_campus: m.campus }).then(setMap).catch(() => setMap(null));
+    // never wait long for the map: the places card falls back to a list (60 phones may open this at once)
+    if (map === undefined) Promise.race([rpc<MapData>('map_data', { p_campus: m.campus }), new Promise<null>((r) => setTimeout(() => r(null), 5000))]).then((v) => setMap(v as MapData | null)).catch(() => setMap(null));
   }, [m?.team.id]);
   // the downloadable images: memory card, entry pass, mission log, places, squad photo, then the captured moments
   useEffect(() => {
@@ -59,7 +60,7 @@ export default function Memories({ preview, previewMap }: { preview?: Mem; previ
       await add('memory-card.png', 'Memory card', () => memoryCard(m, photo), true);
       await add('entry-pass.png', 'Entry pass', () => entryPass(m, photo));
       const log = m.journey ? journeyCards(m) : [];
-      log.forEach((url, i) => out.push({ name: `${slug}-mission-log${log.length > 1 ? `-${i + 1}` : ''}.png`, label: log.length > 1 ? `Mission log ${i + 1}/${log.length}` : 'Mission log', url, tall: true }));
+      log.forEach((url, i) => out.push({ name: `${slug}-mission-log${log.length > 1 ? `-${i + 1}` : ''}.png`, label: log.length > 1 ? `Mission log ${i + 1}/${log.length}` : 'Mission log', url, tall: false }));
       await add('places.png', 'Places explored', () => placesCard(m, map), true);
       await add(`squad-${m.photo.has ? 'photo.jpg' : 'emblem.png'}`, m.photo.has ? 'Squad photo' : 'Squad emblem', async () => (photo.startsWith('data:image/svg') ? toPng(photo) : photo));
       caps.forEach((c, i) => out.push({ name: `${slug}-moment-${String(i + 1).padStart(2, '0')}.jpg`, label: c.label, url: c.data }));
@@ -72,7 +73,7 @@ export default function Memories({ preview, previewMap }: { preview?: Mem; previ
     return (
       <div className="app"><div className="panel center">
         {err === 'NO_SESSION'
-          ? <><b>Open this page on the phone you played on.</b><p className="muted">Your memories belong to your player session: check in to your squad again with the same name and they are here.</p></>
+          ? <><b>Open this page on the phone you played on.</b><p className="muted">Your memories belong to your player session: check in to your squad again the same way you did before and they are here.</p></>
           : <p>{err}</p>}
         <Link className="btn primary block" to="/play">Back to the game</Link>
       </div></div>
@@ -286,7 +287,7 @@ async function memoryCard(m: Mem, photo: string): Promise<string> {
   });
   y += 175; g.font = '700 30px system-ui'; g.fillStyle = '#ffd56b';
   m.achievements.slice(0, 4).forEach((a, i) => g.fillText(fit(g, a, 520), 60 + (i % 2) * 540, y + Math.floor(i / 2) * 48));
-  g.fillStyle = '#6f86a3'; g.font = '600 24px system-ui'; g.fillText(fit(g, `${m.me.name} · ${new Date(m.event.date).toLocaleDateString()} · Drop. Decode. Dominate.`, W - 120), 60, H - 50);
+  g.fillStyle = '#6f86a3'; g.font = '600 24px system-ui'; g.fillText(fit(g, `${m.me.name} · ${new Date(m.event.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })} · Drop. Decode. Dominate.`, W - 120), 60, H - 50);
   return c.toDataURL('image/png');
 }
 

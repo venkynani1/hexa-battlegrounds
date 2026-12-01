@@ -23,7 +23,7 @@ export function Toasts() {
   useEffect(() => {
     const l = (t: Toast) => {
       if (t.id === -1) { setItems([]); return; }
-      setItems((x) => [...x.slice(-3), t]);
+      setItems((x) => [...x.slice(-1), t]); // at most two on screen: they never bury the HUD
       setTimeout(() => setItems((x) => x.filter((i) => i.id !== t.id)), 3800);
     };
     listeners.add(l);

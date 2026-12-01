@@ -174,7 +174,7 @@ export default function Play() {
         </main>
       )}
       {(s.online || inGame) && <SquadComms s={s} token={token} inGame={inGame} />}
-      {s.help && <PlayerHelp s={s} token={token} inGame={inGame} />}
+      {s.help && <PlayerHelp s={s} token={token} inGame={inGame || ['boarding', 'shuttle', 'roles'].includes(phase)} />}
       <SettingsSheet open={settings} onClose={() => setSettings(false)} />
     </div>
   );
@@ -323,7 +323,7 @@ function Roles({ s, token, refresh }: { s: any; token: string; refresh: () => vo
         <div className="kind-tag">{inFlight ? 'On board · before the jump' : 'Over Hexaware · last call'}</div>
         <h2 style={{ fontSize: 28, marginTop: 6 }}>{s.me.role ? 'Your squad’s roles' : 'Pick your role'}</h2>
         <div className={`timer-big ${left <= 5 ? 'low' : ''}`} style={{ marginTop: 8 }}>{left}s</div>
-        <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>Talk it over — first tap wins. The captain jumps and steers the squad. Roles nobody picks are handed out when the plane is over Hexaware.</p>
+        <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>First tap wins. Unpicked roles are handed out over Hexaware.</p>
       </div>
       <div className="role-grid">
         {ROLE_ORDER.map((r) => {

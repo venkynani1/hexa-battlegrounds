@@ -57,7 +57,7 @@ export default function Screen() {
     <div style={{ position: 'fixed', inset: 0 }} onClick={() => { unlockAudio(); setArmed(true); }}>
       <HostOverlays overlay={s.arena.overlay} paused={s.arena.paused} />
       {!armed && !['results', 'ended'].includes(s.arena.phase) && (
-        <button className="btn ghost sm" style={{ position: 'fixed', right: 12, bottom: 12, zIndex: 99 }}
+        <button className="btn ghost sm" style={{ position: 'fixed', left: 12, bottom: 12, zIndex: 99 }}
           onClick={() => { unlockAudio(); setArmed(true); document.documentElement.requestFullscreen?.().catch(() => {}); sfx.gate(); }}>
           🔊 Enable sound & fullscreen
         </button>
@@ -234,7 +234,7 @@ function PlayScreen({ s, map }: { s: any; map: MapData }) {
       <ProjectorWorld s={s} map={map} zoneWarn={zoneWarn} />
       <div className="cine-top">
         <div className="cine-brand"><b>{opsOf(s.campus).op}</b><span>{s.arena.name} · {board.length} squads in the fight</span></div>
-        <span className={`chip ${zoneWarn ? 'bad' : 'warn'}`} style={{ fontSize: 20, padding: '8px 16px' }}>☢ Zone {s.arena.zone_stage}{zoneWarn && <> · collapse in <Countdown to={s.arena.zone_next_at} /></>}</span>
+        <span className={`chip ${zoneWarn ? 'bad' : 'warn'}`} style={{ fontSize: 20, padding: '8px 16px' }}>☢ Ring {s.arena.zone_stage}{zoneWarn && <> · collapse in <Countdown to={s.arena.zone_next_at} /></>}</span>
       </div>
       <div className="cine-side"><PhaseBanner overlay={s.arena.overlay} /></div>
       {latest && <div className="cine-ticker" key={s.feed[0].id}>{typeof latest === 'string' ? latest : latest.text}</div>}
@@ -244,7 +244,7 @@ function PlayScreen({ s, map }: { s: any; map: MapData }) {
   return (
     <div className="screen">
       <Head s={s} right={<div className="row" style={{ gap: 10 }}>
-        <span className={`chip ${zoneWarn ? 'bad' : 'warn'}`} style={{ fontSize: 18, padding: '8px 14px' }}>☢ Zone {s.arena.zone_stage}{zoneWarn && <> · collapse in <Countdown to={s.arena.zone_next_at} /></>}</span>
+        <span className={`chip ${zoneWarn ? 'bad' : 'warn'}`} style={{ fontSize: 18, padding: '8px 14px' }}>☢ Ring {s.arena.zone_stage}{zoneWarn && <> · collapse in <Countdown to={s.arena.zone_next_at} /></>}</span>
       </div>} />
       <div className="screen-main">
         <ProjectorWorld s={s} map={map} zoneWarn={zoneWarn} />

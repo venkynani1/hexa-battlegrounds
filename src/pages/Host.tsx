@@ -276,7 +276,7 @@ function AutoPanel({ d, list, all, cmd }: { d: any; list: any[]; all: boolean; c
   const target = all ? null : list[0]?.id ?? null;
   const start = () => {
     const where = all && list.length > 1 ? `all ${list.length} maps` : list[0]?.name;
-    if (!confirm(`Start an automatic ${len} match on ${where}?\n\nBoarding, the bus, roles, phases, zone, airdrops, red zones, loot, building lockdowns, finale rounds and the results all run by themselves. You can still pause or override anything.`)) return;
+    if (!confirm(`Start an automatic ${len} match on ${where}?\n\nBoarding, the flight, roles, phases, zone, airdrops, red zones, loot, building lockdowns, finale rounds and the results all run by themselves. You can still pause or override anything.`)) return;
     cmd(target, 'start_match', { length: len });
   };
   return (
@@ -295,6 +295,7 @@ function AutoPanel({ d, list, all, cmd }: { d: any; list: any[]; all: boolean; c
             ))}
           </div>
           <button className="btn primary auto-start" disabled={ready === 0} onClick={start}>▶ START MATCH</button>
+          {ready === 0 && <small className="muted">Waiting for squads to check in</small>}
           <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>
             {ready === 0 ? 'Waiting for at least one complete squad (4 players).' : `${ready} squad${ready === 1 ? '' : 's'} ready. One press runs everything — a 4-second boarding, take-off, the match, and the top 2 on the projector.`}
           </p>

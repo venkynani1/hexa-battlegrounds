@@ -113,7 +113,7 @@ function Coach({ isCaptain }: { isCaptain: boolean }) {
   const [step, setStep] = useState(() => { try { return localStorage.getItem(KEY) ? -1 : 0; } catch { return 0; } });
   if (step < 0) return null;
   const tips = isCaptain ? [
-    { at: 'bl', title: 'Move', text: 'Thumb anywhere bottom-left and drag. Tap RUN to sprint. You land on foot: run to the parking yard and tap GET IN at your numbered buggy. Buggies stop at building doors — walk inside. Drag the right side to look around.' },
+    { at: 'bl', title: 'Move', text: 'Drag bottom-left to move, RUN to sprint. Walk to your numbered buggy and tap GET IN; buildings are entered on foot through the door. Drag the right side to look around.' },
     { at: 'tl', title: 'Map', text: 'Tap the minimap for the full campus. Tap a place, then Drive there.' },
     { at: 'br', title: 'Act & fight', text: 'The big button changes: OPEN BOX, CRACK a crate, SOLVE a challenge. When a rival squad is in range, hold FIRE — everyone in your squad can shoot.' },
     { at: 'tr', title: 'Lift & lockdowns', text: 'Every floor is open. Walk to the 🛗 LIFT and tap a floor number to ride up. When a building sounds its alarm, get out before the doors shut.' },
@@ -124,8 +124,8 @@ function Coach({ isCaptain }: { isCaptain: boolean }) {
   const t = tips[step];
   const done = () => { try { localStorage.setItem(KEY, '1'); } catch { /* private mode */ } setStep(-1); };
   return (
-    <div className="coach" onClick={() => (step + 1 < tips.length ? setStep(step + 1) : done())}>
-      <div className={`coach-card at-${t.at}`} role="dialog" aria-label={t.title}>
+    <div className="coach">
+      <div className={`coach-card at-${t.at}`} role="dialog" aria-label={t.title} onClick={() => (step + 1 < tips.length ? setStep(step + 1) : done())}>
         <b>{t.title}</b><p>{t.text}</p>
         <div className="row between"><span className="muted">{step + 1}/{tips.length}</span>
           <span className="row" style={{ gap: 6 }}>
@@ -869,8 +869,8 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
         const alt = sceneRef.current?.altitude?.(); const ph = sceneRef.current?.dropPhase?.();
         const altTxt = alt != null ? <b style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(alt / 5) * 5} m</b> : null;
         return { tone: 'info' as const, text: ph === 'free'
-          ? <>🪂 FREE FALL {altTxt} · {isCaptain ? 'push the stick to track across the campus' : 'your captain steers'} · canopy opens by itself</>
-          : <>🪂 CANOPY OPEN {altTxt} · {isCaptain ? 'steer to your landing spot (the ring on the ground)' : 'gliding in'} · touchdown in <Countdown to={s.team.land_at} /></> };
+          ? <>🪂 FREE FALL {altTxt} · {isCaptain ? 'steer with the stick' : 'captain steers'}</>
+          : <>🪂 CANOPY {altTxt} · {isCaptain ? 'steer to the ring' : 'gliding in'} · <Countdown to={s.team.land_at} /></> };
       })()
     : zn.shrinking && outside ? { tone: 'bad', text: <>☢ The zone is closing in — {zoneRaw?.dps ?? 1} HP/s outside!</>, arrow: zoneArrow }
     : nextLock && msUntil(nextLock.at) > 0 ? { tone: 'warn', text: <>🚨 {floorName(nextLock.n, nextLock.l)} seals in <Countdown to={nextLock.at} /></> }
@@ -921,7 +921,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       <div className="hud-tl">
         {map && <MiniMap map={map} me={myXY} yaw={me.current.yaw || 0} squads={squads.map((x: any) => ({ ...x, me: x.id === s.team.id }))} zone={zone} red={red}
           drops={s.airdrops || []} marker={marker} overview={false} lock={lock} level={level}
-          tag={zoneWarn ? <>☢ <Countdown to={zone.next_at} /></> : <>Zone {zone?.stage ?? s.arena.zone_stage}/5</>} warn={zoneWarn}
+          tag={zoneWarn ? <>☢ <Countdown to={zone.next_at} /></> : <>Ring {zone?.stage ?? s.arena.zone_stage}/5</>} warn={zoneWarn}
           onClick={() => { sfx.tap(); setMapOpen(true); }} />}
         <SquadStrip s={s} />
         {(s.mission || s.battle) && (
@@ -943,7 +943,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
         {banner && (
           <div className={`hud-banner ${banner.tone}`} role="status">
             {banner.arrow != null && <span className="arrow" style={{ transform: `rotate(${banner.arrow}rad)` }} aria-hidden>➤</span>}
-            {banner.text}
+            <span className="hb-text">{banner.text}</span>
           </div>
         )}
       </div>
@@ -1059,7 +1059,8 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       </div>
 
       {elimOn && elim && <div className="elim-banner" key={elim.t}><b>ELIMINATED</b><span>Squad {elim.n} · +{elim.pts}</span></div>}
-      <Coach isCaptain={isCaptain} />
+      {/* the tips wait until the squad is on the ground: never during the jump, never over an open sheet */}
+      {s.team.dropped !== false && !chute && !inPlane && !mapOpen && <Coach isCaptain={isCaptain} />}
 
       {mapOpen && map && (
         <BigMap map={map} me={myXY} yaw={me.current.yaw || 0} title={`Map · Phase ${phase} ${MATCH_PHASES[phase]?.name || ''}`}

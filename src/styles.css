@@ -1606,3 +1606,33 @@ html.reduced-motion .elim-banner { animation: none; }
 
 /* the floating "Ask host" button never sits on top of the last thing on a phone screen */
 @media (max-width: 720px) { .app, .play-scroll, .page { padding-bottom: max(96px, env(safe-area-inset-bottom, 0px)); } .help-fab span { display: none; } .help-fab { padding: 10px 12px; } }
+
+/* ── UX review ─────────────────────────────────────────────────────────── */
+/* the top banner is one line of text (a countdown or the altimeter inside it never splits it into columns) */
+.hud-banner .hb-text { display: block; min-width: 0; }
+/* tips never block play: only the card takes taps */
+.coach { pointer-events: none; }
+.coach-card { pointer-events: auto; cursor: pointer; }
+/* role picker: all four roles fit above the fold on a phone */
+@media (max-width: 720px), (max-height: 520px) {
+  .role-tile { min-height: 76px; padding: 8px 8px; gap: 2px; }
+  .role-tile .ico { font-size: 24px; } .role-tile .nm { font-size: 16px; }
+  .role-grid { gap: 8px; }
+}
+/* thumbs: every tap target at least 44 px on touch screens */
+@media (pointer: coarse) {
+  .btn.xs { min-height: 44px; min-width: 44px; }
+  .hb { min-width: 44px; min-height: 44px; }
+  .hud-mission { min-height: 44px; }
+  .fl { min-width: 40px; min-height: 40px; }
+}
+/* the memories hero: the squad tag sits under the emblem, not on its wordmark */
+.mm-hero { display: flex; flex-direction: column; }
+.mm-hero-tag { position: static; margin-top: 8px; }
+/* landscape phones: the results fit with the memories button in view */
+@media (max-height: 520px) and (orientation: landscape) {
+  .win-card .mega { font-size: 24px !important; }
+  .pod-rows .pod-row { padding: 6px 10px; }
+}
+/* projector: the phase description readable on the glass panel */
+.phase-panel p, .phase-desc { color: rgba(235,242,250,0.88); }
