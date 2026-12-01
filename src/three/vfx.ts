@@ -102,6 +102,7 @@ export class VFX {
   private v = new THREE.Vector3();
   private v2 = new THREE.Vector3();
   private c = new THREE.Color();
+  private windAcc = 0;
   /** 0..1 from the quality preset (reduced motion caps it) */
   density = 1;
 
@@ -152,6 +153,21 @@ export class VFX {
     } else {
       this.burst(b, { soft: true, count: 10, color: 0xb9ab94, intensity: 0.85, speed: 1.6, up: 1.2, life: 0.8, size: 0.7, gravity: -1, drag: 2.5, grow: 1.4 });
     }
+  }
+  /** free fall: air streaks rushing past the diver (call every frame while falling; `rate` 0..1) */
+  wind(at: THREE.Vector3, up: number, rate = 1) {
+    this.windAcc += rate * this.density * 1.6;
+    while (this.windAcc >= 1) {
+      this.windAcc -= 1;
+      const th = Math.random() * Math.PI * 2; const r = 2.5 + Math.random() * 9;
+      this.v2.set(at.x + Math.cos(th) * r, at.y - 10 - Math.random() * 14, at.z + Math.sin(th) * r);
+      this.v.set(0, up * (0.85 + Math.random() * 0.4), 0);
+      this.soft.spawn(this.v2, this.v, this.c.setRGB(1, 1, 1), 0.16 + Math.random() * 0.16, 0.5 + Math.random() * 0.3, 0, 0, 0.2, 0.28);
+    }
+  }
+  /** the canopy snaps open: a puff of air off the fabric */
+  canopy(at: THREE.Vector3) {
+    this.burst(at, { soft: true, count: 16, color: 0xffffff, intensity: 0.9, speed: 5, up: 1, life: 0.6, size: 0.8, drag: 3, grow: 1.6, spread: 0.6 });
   }
   /** touchdown: a ring of dust */
   landing(at: THREE.Vector3) {

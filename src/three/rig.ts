@@ -188,6 +188,17 @@ function clips() {
       { t: 0, pose: { armL: [-2.75, 0, -0.25], armR: [-2.75, 0, 0.25], foreL: [-0.35, 0, 0], foreR: [-0.35, 0, 0], legL: [-0.15, 0, -0.05], legR: [0.1, 0, 0.05], shinL: [0.3, 0, 0], shinR: [0.2, 0, 0], head: [0.15, 0, 0] } },
       { t: 0.5, pose: { armL: [-2.6, 0, -0.2], armR: [-2.85, 0, 0.3], foreL: [-0.5, 0, 0], foreR: [-0.25, 0, 0], legL: [0.1, 0, -0.05], legR: [-0.15, 0, 0.05], shinL: [0.2, 0, 0], shinR: [0.35, 0, 0], head: [0.1, 0.15, 0] } },
     ]),
+    // flare: both toggles pulled right down, knees soft and feet forward for the touchdown
+    flare: clip('flare', 1.6, [
+      { t: 0, pose: { armL: [-0.55, 0, -0.3], armR: [-0.55, 0, 0.3], foreL: [-0.9, 0, 0], foreR: [-0.9, 0, 0], legL: [-0.55, 0, -0.05], legR: [-0.45, 0, 0.05], shinL: [0.55, 0, 0], shinR: [0.5, 0, 0], spine: [0.08, 0, 0], head: [0.25, 0, 0] } },
+      { t: 0.5, pose: { armL: [-0.5, 0, -0.32], armR: [-0.6, 0, 0.28], foreL: [-0.95, 0, 0], foreR: [-0.85, 0, 0], legL: [-0.5, 0, -0.05], legR: [-0.5, 0, 0.05], shinL: [0.5, 0, 0], shinR: [0.55, 0, 0], spine: [0.1, 0, 0], head: [0.25, 0.05, 0] } },
+    ]),
+    // touchdown: knees take the landing, then stand up
+    land: clip('land', 0.9, [
+      { t: 0, pose: { legL: [-0.9, 0, 0], legR: [-0.7, 0, 0], shinL: [1.5, 0, 0], shinR: [1.3, 0, 0], spine: [0.45, 0, 0], armL: [0.5, 0, -0.5], armR: [0.5, 0, 0.5], foreL: [-0.6, 0, 0], foreR: [-0.6, 0, 0], head: [-0.2, 0, 0] }, hipsY: 0.62 },
+      { t: 0.3, pose: { legL: [-1.15, 0, 0], legR: [-0.95, 0, 0], shinL: [1.9, 0, 0], shinR: [1.7, 0, 0], spine: [0.6, 0, 0], armL: [0.3, 0, -0.7], armR: [0.3, 0, 0.7], foreL: [-0.8, 0, 0], foreR: [-0.8, 0, 0], head: [-0.3, 0, 0] }, hipsY: 0.5 },
+      { t: 1, pose: { legL: [-0.1, 0, 0], legR: [0.05, 0, 0], shinL: [0.15, 0, 0], shinR: [0.1, 0, 0], spine: [0.05, 0, 0], armL: [0.1, 0, -0.15], armR: [0.1, 0, 0.15] }, hipsY: 0.95 },
+    ], false),
     down: clip('down', 2, [
       { t: 0, pose: { legL: [-1.5, 0, 0], legR: [0.3, 0, 0], shinL: [1.6, 0, 0], shinR: [1.9, 0, 0], spine: [-0.35, 0, 0], armL: [-0.4, 0, -0.2], armR: [-0.8, 0, 0.3], foreR: [-1.2, 0, 0], head: [-0.3, 0, 0] }, hipsY: 0.5 },
       { t: 0.5, pose: { legL: [-1.5, 0, 0], legR: [0.3, 0, 0], shinL: [1.6, 0, 0], shinR: [1.9, 0, 0], spine: [-0.42, 0, 0], armL: [-0.4, 0, -0.2], armR: [-0.85, 0, 0.3], foreR: [-1.3, 0, 0], head: [-0.25, 0, 0] }, hipsY: 0.49 },
@@ -200,7 +211,7 @@ function clips() {
 const AIM: Pose = { armR: [-1.45, -0.15, 0.05], foreR: [-0.25, 0, 0], armL: [-1.25, 0.55, -0.05], foreL: [-0.55, 0, 0], chest: [0, -0.12, 0], head: [0, 0.1, 0] };
 const AIMQ: Record<string, THREE.Quaternion> = Object.fromEntries(Object.entries(AIM).map(([b, r]) => [b, new THREE.Quaternion().setFromEuler(new THREE.Euler(r![0], r![1], r![2]))]));
 
-export type Motion = 'idle' | 'walk' | 'run' | 'jump' | 'fall' | 'chute' | 'down';
+export type Motion = 'idle' | 'walk' | 'run' | 'jump' | 'fall' | 'chute' | 'flare' | 'land' | 'down';
 
 export class Character {
   root = new THREE.Group();
@@ -238,7 +249,7 @@ export class Character {
     this.mixer = new THREE.AnimationMixer(this.mesh);
     for (const [k, c] of Object.entries(clips())) {
       const a = this.mixer.clipAction(c);
-      if (k === 'jump') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      if (k === 'jump' || k === 'land') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
       this.actions[k] = a;
     }
     this.actions.idle.play();
@@ -254,16 +265,18 @@ export class Character {
   }
 
   /** speed in m/s (world units), plus what the game says the character is doing */
-  update(dt: number, s: { speed: number; fall?: boolean; chute?: boolean; aiming?: boolean; fired?: boolean; down?: boolean; airborne?: boolean; reduced?: boolean }) {
+  update(dt: number, s: { speed: number; fall?: boolean; chute?: boolean; flare?: boolean; landing?: boolean; aiming?: boolean; fired?: boolean; down?: boolean; airborne?: boolean; reduced?: boolean }) {
     const far = this.lod.getCurrentLevel() > 0;
     let want: Motion = 'idle';
     if (s.down) want = 'down';
     else if (s.fall) want = 'fall';
+    else if (s.flare) want = 'flare';
     else if (s.chute) want = 'chute';
+    else if (s.landing) want = 'land';
     else if (s.airborne) want = 'jump';
     else if (s.speed > 4.2) want = 'run';
     else if (s.speed > 0.35) want = 'walk';
-    this.go(want, want === 'chute' ? 0.35 : want === 'fall' ? 0.3 : 0.2);
+    this.go(want, want === 'chute' ? 0.35 : want === 'fall' ? 0.3 : want === 'flare' ? 0.45 : want === 'land' ? 0.08 : 0.2);
     // match the stride to the ground speed so feet do not skate
     if (want === 'walk') this.actions.walk.timeScale = THREE.MathUtils.clamp(s.speed / 2.2, 0.6, 1.6);
     if (want === 'run') this.actions.run.timeScale = THREE.MathUtils.clamp(s.speed / 6.5, 0.75, 1.5);
@@ -271,13 +284,13 @@ export class Character {
     if (far) { this.mixer.update(0); return; } // distant: no per-frame skinning work
     this.mixer.update(dt);
     // upper-body aim layer + recoil kick
-    const aimWant = s.aiming && !s.fall && !s.chute && !s.down ? 1 : 0;
+    const aimWant = s.aiming && !s.fall && !s.chute && !s.flare && !s.landing && !s.down ? 1 : 0;
     this.aimK += (aimWant - this.aimK) * Math.min(1, dt * 10);
     if (s.fired && !s.reduced) this.recoil = 1;
     this.recoil = Math.max(0, this.recoil - dt * 8);
     // rifle: low-ready (barrel down) when moving, raised to the shoulder when aiming; stowed in the air
     this.gun.rotation.x = -(1 - this.aimK) * 1.1;
-    this.gun.visible = !s.fall && !s.chute;
+    this.gun.visible = !s.fall && !s.chute && !s.flare;
     if (this.aimK > 0.01) {
       for (const [b, qa] of Object.entries(AIMQ)) this.bones[b].quaternion.slerp(qa, this.aimK);
       if (this.recoil > 0) { this.bones.armR.rotateX(-0.12 * this.recoil); this.bones.chest.rotateX(0.05 * this.recoil); }

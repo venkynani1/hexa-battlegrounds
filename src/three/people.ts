@@ -35,7 +35,7 @@ export function makeAvatar(opts: { color: string; number: number }): Avatar {
 }
 
 /** Drive the character from what the game already decided: ground speed (m/s), free fall, canopy, aiming, knocked. */
-export function animateAvatar(a: Avatar, dt: number, s: { speed: number; fall?: boolean; chute?: boolean; aiming?: boolean; down?: boolean; reduced?: boolean }) {
+export function animateAvatar(a: Avatar, dt: number, s: { speed: number; fall?: boolean; chute?: boolean; flare?: boolean; landing?: boolean; aiming?: boolean; down?: boolean; reduced?: boolean }) {
   const u = a.userData;
   const fired = !!u.firedAt && u.firedAt !== u.lastFired;
   u.lastFired = u.firedAt;
@@ -44,29 +44,69 @@ export function animateAvatar(a: Avatar, dt: number, s: { speed: number; fall?: 
 
 export function disposeAvatar(a: Avatar) { a.userData.char?.dispose(); }
 
-/** Parachute canopy with lines, in the squad colour. Hang an avatar under it at y = 0. */
+/**
+ * A ram-air parachute (the rectangular wing skydivers fly): nine cells in the squad colour and white, arched
+ * span-wise, with suspension lines gathered to two risers at the shoulders and a slider on the lines.
+ * The group's origin is the harness point between the shoulders; the wing flies about 5.7 m above it.
+ * userData.wing / .lines / .slider are animated by the world (inflation, breathing, steering).
+ */
 export function makeChute(color: string) {
   const g = new THREE.Group();
-  const geo = new THREE.SphereGeometry(3.4, 18, 6, 0, Math.PI * 2, 0, Math.PI * 0.32);
-  // stripes: alternate squad colour and white by face
-  const cols: number[] = []; const a = new THREE.Color(color); const w = new THREE.Color(0xffffff);
-  const pos = geo.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) {
-    const ang = Math.atan2(pos.getZ(i), pos.getX(i));
-    const c = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * 9) % 2 ? a : w;
-    cols.push(c.r, c.g, c.b);
+  const CELLS = 9; const SPAN = 7.6; const CHORD = 3.1; const R = 6.2; const TOP = 5.7; // arc radius and height of the wing's crown
+  const half = (SPAN / 2) / R; // half angle of the arc
+  const squad = new THREE.Color(color); const white = new THREE.Color(0xf4f4f0); const dark = squad.clone().multiplyScalar(0.55);
+  const pos: number[] = []; const col: number[] = []; const idx: number[] = [];
+  // each cell: a slightly bulged top skin, a flat bottom skin, an open nose (dark) and a rib each side
+  const at = (u: number, v: number, top: boolean): [number, number, number] => {
+    const th = (u * 2 - 1) * half; const thick = top ? 0.42 * Math.sin(Math.min(1, v * 1.25) * Math.PI) ** 0.6 * (1 - v * 0.55) + 0.03 : 0;
+    const r = R + thick; return [Math.sin(th) * r, TOP - R + Math.cos(th) * r, (v - 0.4) * CHORD];
+  };
+  const quad = (a: number[], b: number[], c: number[], d: number[], cl: THREE.Color) => {
+    const n = pos.length / 3; pos.push(...a, ...b, ...c, ...d); for (let k = 0; k < 4; k++) col.push(cl.r, cl.g, cl.b); idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  };
+  const V = 5;
+  for (let c = 0; c < CELLS; c++) {
+    const u0 = c / CELLS; const u1 = (c + 1) / CELLS; const um = (u0 + u1) / 2; const cl = c % 2 ? white : squad;
+    for (let k = 0; k < V; k++) {
+      const v0 = k / V; const v1 = (k + 1) / V;
+      // the top skin billows between the ribs: the middle of a cell sits a little higher
+      const bulge = (p: [number, number, number]): number[] => [p[0], p[1] + 0.14, p[2]];
+      quad(at(u0, v0, true), at(um, v0, true).map((x, i) => (i === 1 ? x + 0.14 : x)), bulge(at(um, v1, true)), at(u0, v1, true), cl);
+      quad(at(um, v0, true).map((x, i) => (i === 1 ? x + 0.14 : x)), at(u1, v0, true), at(u1, v1, true), bulge(at(um, v1, true)), cl);
+      quad(at(u0, v1, false), at(u1, v1, false), at(u1, v0, false), at(u0, v0, false), cl.clone().multiplyScalar(0.8));
+    }
+    quad(at(u0, 0, false), at(u1, 0, false), at(u1, 0, true), at(u0, 0, true), dark); // open nose
   }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-  const canopy = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
-  canopy.position.y = 3.2; canopy.castShadow = true;
-  g.add(canopy);
-  const lineM = new THREE.LineBasicMaterial({ color: 0x333333 });
-  const pts: THREE.Vector3[] = [];
-  for (let i = 0; i < 8; i++) {
-    const t = (i / 8) * Math.PI * 2;
-    pts.push(new THREE.Vector3(0, 1.9, 0), new THREE.Vector3(Math.cos(t) * 2.9, 5.0, Math.sin(t) * 2.9));
+  for (let c = 0; c <= CELLS; c++) { // ribs
+    const u = c / CELLS;
+    for (let k = 0; k < V; k++) quad(at(u, k / V, false), at(u, (k + 1) / V, false), at(u, (k + 1) / V, true), at(u, k / V, true), dark);
   }
-  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), lineM));
+  const wingGeo = new THREE.BufferGeometry();
+  wingGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); wingGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  wingGeo.setIndex(idx); wingGeo.computeVertexNormals();
+  const wing = new THREE.Mesh(wingGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide, flatShading: true }));
+  wing.castShadow = true; wing.frustumCulled = false;
+  // stabilisers: the small panels hanging at the wing tips
+  for (const sx of [-1, 1]) {
+    const e = at(sx < 0 ? 0 : 1, 0.5, false); const st = new THREE.Mesh(new THREE.PlaneGeometry(CHORD * 0.6, 0.7), new THREE.MeshStandardMaterial({ color: squad, roughness: 0.8, side: THREE.DoubleSide }));
+    st.position.set(e[0] + sx * 0.05, e[1] - 0.36, 0.2); st.rotation.y = Math.PI / 2; st.rotation.x = sx * -half * 0.9; wing.add(st);
+  }
+  g.add(wing);
+  // lines: four rows (A–D) along the chord × five across the span each side, gathered into two risers
+  const lp: THREE.Vector3[] = [];
+  for (const sx of [-1, 1]) {
+    const riser = new THREE.Vector3(sx * 0.24, 0.05, 0); const link = new THREE.Vector3(sx * 0.3, 1.25, 0);
+    lp.push(riser, link);
+    for (let c = 0; c < 5; c++) for (const v of [0.05, 0.35, 0.65, 0.95]) {
+      const u = 0.5 + sx * (0.06 + (c / 4) * 0.44); const p = at(u, v, false);
+      lp.push(link, new THREE.Vector3(p[0], p[1], p[2]));
+    }
+  }
+  const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lp), new THREE.LineBasicMaterial({ color: 0x20252b, transparent: true, opacity: 0.8 }));
+  lines.frustumCulled = false; g.add(lines);
+  const slider = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.55), new THREE.MeshStandardMaterial({ color: white, roughness: 0.9, side: THREE.DoubleSide }));
+  slider.rotation.x = -Math.PI / 2; slider.position.y = 1.3; g.add(slider);
+  g.userData = { wing, lines, slider };
   return g;
 }
 

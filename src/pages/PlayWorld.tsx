@@ -794,7 +794,14 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
     : s.arena.phase === 'finale' ? { tone: 'warn', text: `Finale in ${(map as any)?.campus === 'coimbatore' ? 'Tower D · 5th floor' : 'Training Room 14'} — open the mission` }
     : inPlane && !overCampus && msUntil(plane?.t0) > -60000 ? { tone: 'info', text: '✈ Approaching Hexaware — get ready to jump' }
     : inPlane ? { tone: 'warn', text: <>🪂 {isCaptain ? 'Press JUMP when you like the spot below' : 'Your captain decides when to jump'} · auto-jump in <Countdown to={new Date(planeLeaves).toISOString()} /></> }
-    : chute ? { tone: 'info', text: <>🪂 {isCaptain ? 'Steer with the joystick' : 'Falling'} · touchdown in <Countdown to={s.team.land_at} /></> }
+    : chute ? (() => {
+        // altimeter: free fall first (the canopy opens by itself), then the glide under the wing
+        const alt = sceneRef.current?.altitude?.(); const ph = sceneRef.current?.dropPhase?.();
+        const altTxt = alt != null ? <b style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(alt / 5) * 5} m</b> : null;
+        return { tone: 'info' as const, text: ph === 'free'
+          ? <>🪂 FREE FALL {altTxt} · {isCaptain ? 'push the stick to track across the campus' : 'your captain steers'} · canopy opens by itself</>
+          : <>🪂 CANOPY OPEN {altTxt} · {isCaptain ? 'steer to your landing spot (the ring on the ground)' : 'gliding in'} · touchdown in <Countdown to={s.team.land_at} /></> };
+      })()
     : zn.shrinking && outside ? { tone: 'bad', text: <>☢ The zone is closing in — {zoneRaw?.dps ?? 1} HP/s outside!</>, arrow: zoneArrow }
     : nextLock && msUntil(nextLock.at) > 0 ? { tone: 'warn', text: <>🚨 {floorName(nextLock.n, nextLock.l)} seals in <Countdown to={nextLock.at} /></> }
     : s.arena.phase === 'play' && auto?.label === 'Finale' && auto.at && msUntil(auto.at) > 0 && msUntil(auto.at) < 120_000 ? { tone: 'warn', text: <>🏁 Finale in Training Room 14 in <Countdown to={auto.at} /></> }

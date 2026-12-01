@@ -380,6 +380,26 @@ function collectGeo(geo: THREE.BufferGeometry, p: THREE.Vector3, rotY: number, s
     (bb.max.x - bb.min.x) * sc[0], (bb.max.y - bb.min.y) * sc[1], (bb.max.z - bb.min.z) * sc[2], rotY, round);
 }
 
+// ── the drop ────────────────────────────────────────────────────────────────
+// Vertical speed over the fall (fraction of the fall time → speed, 1 = terminal velocity): a push out of the
+// door, terminal velocity, the canopy taking the weight, a steady glide under the wing and the flare.
+const FALL_KEYS: [number, number][] = [[0, 0.22], [0.12, 1], [0.42, 1], [0.5, 0.18], [0.93, 0.18], [1, 0.04]];
+const FALL_AREA = FALL_KEYS.slice(1).reduce((a, k, i) => a + ((FALL_KEYS[i][1] + k[1]) / 2) * (k[0] - FALL_KEYS[i][0]), 0);
+/** height the plane drops squads from (world units) */
+export const DROP_H = 150;
+const FREE_END = 0.42; const OPEN_END = 0.5; const FLARE_AT = 0.93;
+/** f = 0..1 of the fall time → h: height left (1..0, never rising), v: vertical speed (1 = terminal) */
+function fallAt(f: number): { h: number; v: number } {
+  let a = 0;
+  for (let i = 0; i < FALL_KEYS.length - 1; i++) {
+    const [f0, v0] = FALL_KEYS[i]; const [f1, v1] = FALL_KEYS[i + 1];
+    if (f <= f1) { const v = v0 + (v1 - v0) * ((f - f0) / (f1 - f0)); return { h: Math.max(0, 1 - (a + ((v0 + v) / 2) * (f - f0)) / FALL_AREA), v }; }
+    a += ((v0 + v1) / 2) * (f1 - f0);
+  }
+  return { h: 0, v: 0 };
+}
+const backOut = (x: number) => { const c = 1.9; const u = Math.min(1, Math.max(0, x)) - 1; return 1 + (c + 1) * u * u * u + c * u * u; };
+
 /** Collects static geometry per material and merges it: thousands of props, a few draw calls. */
 class Batch {
   private m = new Map<THREE.Material, THREE.BufferGeometry[]>();
@@ -414,7 +434,7 @@ class Batch {
   }
 }
 
-type SquadObj = { stuck?: number; car: THREE.Group; veh: Vehicle; avatar: Avatar; chute: THREE.Group; parked: Vehicle | null; hpBar: THREE.Sprite; hpKey: string; aimRing: THREE.Mesh;
+type SquadObj = { stuck?: number; landT?: number; bank?: number; tiltV?: number; ringK?: number; car: THREE.Group; veh: Vehicle; avatar: Avatar; chute: THREE.Group; parked: Vehicle | null; hpBar: THREE.Sprite; hpKey: string; aimRing: THREE.Mesh;
   ring: THREE.Mesh; label: THREE.Sprite; target: THREE.Vector3; heading: number; turn: number; data: WorldSquad; sig: string; y: number;
   wasChute?: boolean; wasDown?: boolean; wasFree?: boolean; spd?: number };
 type Bldg = {
@@ -1619,6 +1639,16 @@ export class WorldScene {
   }
 
   // ── graphics quality: presets, post-processing, adaptive resolution (visual only) ──
+  /** how high the own squad is while it falls, in metres (null on the ground) */
+  altitude(): number | null {
+    const o = [...this.squads.values()].find((x) => x.data.me);
+    return o && o.data.chute ? Math.max(0, o.car.position.y) * (1600 / 560) : null;
+  }
+  /** 'free' while the own squad is in free fall, 'canopy' under the wing, else null */
+  dropPhase(): 'free' | 'canopy' | null {
+    const o = [...this.squads.values()].find((x) => x.data.me);
+    return o && o.data.chute ? (o.wasFree ? 'free' : 'canopy') : null;
+  }
   private baseDpr() { return Math.min(window.devicePixelRatio || 1, this.preset.maxDpr); }
   private setRenderScale(sc: number) {
     this.renderer.setPixelRatio(this.baseDpr() * sc);
@@ -1754,13 +1784,13 @@ export class WorldScene {
       }
       // parachuting: drop from the plane's altitude to the ground by the landing time
       // falling: free fall covers most of the height fast, then the canopy opens and the last part is slow (like Free Fire)
-      let freefall = false;
+      let freefall = false; let fallF = -1; let fallV = 0;
       if (d.chute && d.landAt && d.jumpAt && d.landAt > d.jumpAt) {
-        const f = Math.max(0, Math.min(1, (now - d.jumpAt) / (d.landAt - d.jumpAt)));
-        const g = f < 0.45 ? 0.72 * (f / 0.45) : 0.72 + 0.28 * ((f - 0.45) / 0.55);
-        o.target.y += 160 * (1 - g);
-        freefall = f < 0.45;
-      } else if (d.chute && d.landAt) o.target.y += Math.min(150, Math.max(0, (d.landAt - now) / 1000) * 11);
+        fallF = Math.max(0, Math.min(1, (now - d.jumpAt) / (d.landAt - d.jumpAt)));
+        const fa = fallAt(fallF); fallV = fa.v;
+        o.target.y += DROP_H * fa.h;
+        freefall = fallF < FREE_END;
+      } else if (d.chute && d.landAt) { o.target.y += Math.min(DROP_H, Math.max(0, (d.landAt - now) / 1000) * 5); fallF = 0.7; fallV = 0.18; }
       if (d.hidden) { o.car.visible = false; if (o.parked) o.parked.visible = false; continue; }
       const before = o.car.position.clone();
       // own squad follows the prediction exactly; others glide with a short smoothing
@@ -1792,30 +1822,63 @@ export class WorldScene {
       const indoor = !d.foot && !d.chute && (d.level || 0) === 0 ? buildingAt(this.mapData, o.car.position.x / S + 0.5, o.car.position.z / S + 0.5) : null;
       const foot = !!d.foot || !!d.chute || !!indoor;
       // one-shot effects on state changes the server already made
-      if (o.wasChute && !d.chute && o.avatar.visible) { this.vfx.landing(o.car.position); if (d.me) this.kick(0.5); }
+      if (o.wasChute && !d.chute) { o.landT = performance.now(); if (o.avatar.visible || foot) { this.vfx.landing(o.car.position); if (d.me) this.kick(0.35); } }
       if (d.me && d.hp != null) { if (this.myHp != null && d.hp < this.myHp) this.kick(Math.min(0.6, (this.myHp - d.hp) / 40)); this.myHp = d.hp; }
       if (o.wasDown !== undefined && o.wasDown !== !!d.down) this.vfx.pulse(o.car.position.clone().setY(o.car.position.y + 1), d.down ? 0xff4d5e : 0x2ee6ff);
       if (o.wasChute && !d.chute && o.avatar.visible) this.onEvent?.('landed', o.car.position.clone());
       if (o.wasFree && d.chute && !freefall) { // the canopy just opened
         this.onEvent?.('chuteOpen', o.car.position.clone());
-        if (d.me) { this.kick(0.25); this.chuteAt = performance.now(); }
+        if (!this.reduced) this.vfx.canopy(o.car.position.clone().setY(o.car.position.y + 6));
+        if (d.me) { this.kick(0.3); this.chuteAt = performance.now(); }
       }
       if (d.me && d.chute && freefall && !o.wasFree) this.jumpAt = performance.now();
       o.wasFree = !!d.chute && freefall;
       o.wasChute = !!d.chute; o.wasDown = !!d.down;
       o.veh.visible = !foot;
       o.avatar.visible = foot && !(d.me && this.fpv);
-      // free fall: body flat, arms out, no canopy; then the canopy pops open and the body hangs upright
-      const openK = d.chute && !freefall ? Math.min(1, (o.chute.userData.k ?? 0) + dt * 2.5) : 0;
-      o.chute.userData.k = openK;
-      o.chute.visible = !!d.chute && !freefall;
-      o.chute.scale.set(0.3 + 0.7 * openK, 0.3 + 0.7 * openK, 0.3 + 0.7 * openK);
-      const tilt = freefall ? -Math.PI / 2 * 0.85 : 0;
-      o.avatar.rotation.x += (tilt - o.avatar.rotation.x) * Math.min(1, dt * 6);
-      o.avatar.position.y = freefall ? 0.9 : 0;
+      // ── the drop: free fall (belly to earth, tracking with the stick), the canopy inflating, the glide, the flare ──
+      const sinceLand = o.landT ? (performance.now() - o.landT) / 1000 : 99;
+      const under = !!d.chute && !freefall;                       // hanging under the wing
+      const flare = under && fallF >= FLARE_AT;
+      const ch = o.chute; const cu = ch.userData as { wing: THREE.Mesh; lines: THREE.LineSegments; slider: THREE.Mesh; k?: number };
+      const openK = under ? Math.min(1, (cu.k ?? 0) + dt / 1.1) : 0; // 1.1 s from line stretch to a full wing
+      cu.k = openK;
+      const bankWant = d.chute ? THREE.MathUtils.clamp(-turn * (freefall ? 0.22 : 0.4), -0.55, 0.55) : 0;
+      o.bank = (o.bank ?? 0) + (bankWant - (o.bank ?? 0)) * Math.min(1, dt * 3);
+      const sway = this.reduced || !under ? 0 : Math.sin(t * 1.25 + d.number) * 0.045;
+      if (under) {
+        ch.visible = true; ch.position.set(0, 1.62, 0);
+        // snivel → inflation: the wing spreads from the middle out (with a little overshoot), the slider comes down the lines
+        const spread = 0.1 + 0.9 * backOut(openK); const fill = 0.25 + 0.75 * Math.min(1, openK * 1.6);
+        const breathe = this.reduced ? 0 : Math.sin(t * 5.2 + d.number) * 0.012 * openK;
+        cu.wing.scale.set(spread + breathe, 1, fill); cu.lines.scale.set(spread + breathe, 1, fill);
+        cu.slider.position.y = 4.9 - 3.6 * Math.min(1, openK * 1.25); cu.slider.scale.setScalar(0.6 + 0.4 * spread);
+        ch.scale.set(1, 0.55 + 0.45 * Math.min(1, openK * 3), 1);
+        ch.rotation.set(flare ? 0.14 * Math.min(1, (fallF - FLARE_AT) / 0.03) : -0.06, 0, (o.bank ?? 0) + sway);
+        (cu.wing.material as THREE.MeshStandardMaterial).opacity = 1; (cu.wing.material as THREE.MeshStandardMaterial).transparent = false;
+      } else if (sinceLand < 1.6 && !d.chute) {
+        // touchdown: the wing loses its air and falls behind the jumper
+        const u = sinceLand / 1.6; ch.visible = true;
+        ch.rotation.set(0.14 - u * 1.5, 0, 0); ch.scale.set(1 - u * 0.2, 1 - u * 0.6, 1); ch.position.set(0, 1.62 - u * 1.3, -u * 1.2); // it drops ahead of the jumper, in view
+        const wm = cu.wing.material as THREE.MeshStandardMaterial; wm.transparent = true; wm.opacity = 1 - Math.max(0, u - 0.55) / 0.45;
+        (cu.lines.material as THREE.LineBasicMaterial).opacity = 0.8 * (1 - u);
+      } else { ch.visible = false; (cu.lines.material as THREE.LineBasicMaterial).opacity = 0.8; }
+      // body attitude: flat and stable in free fall (head a little down when tracking, banking into turns, a tumble
+      // out of the door); the opening swings the legs through like a pendulum before the jumper hangs still
+      const sinceJump = d.jumpAt ? (now - d.jumpAt) / 1000 : 9;
+      let tiltWant = 0;
+      if (freefall) tiltWant = -1.34 - Math.min(0.22, spd / 45) + (sinceJump < 1.3 && !this.reduced ? (1.3 - sinceJump) * 0.9 * Math.cos(sinceJump * 5) : 0);
+      else if (flare) tiltWant = 0.12;
+      if (freefall) { o.avatar.rotation.x += (tiltWant - o.avatar.rotation.x) * Math.min(1, dt * 5); o.tiltV = 0; }
+      else { o.tiltV = (o.tiltV ?? 0) + ((tiltWant - o.avatar.rotation.x) * 26 - (o.tiltV ?? 0) * 3.6) * dt; o.avatar.rotation.x += (o.tiltV ?? 0) * dt; if (!d.chute && sinceLand > 0.4) { o.avatar.rotation.x *= 1 - Math.min(1, dt * 10); o.tiltV = 0; } }
+      o.avatar.rotation.z = d.chute ? (freefall ? (o.bank ?? 0) * 1.5 + (sinceJump < 1.3 && !this.reduced ? Math.sin(sinceJump * 6) * (1.3 - sinceJump) * 0.35 : 0) : (o.bank ?? 0) * 0.7 + sway * 1.4) : 0;
+      o.avatar.position.y += ((freefall ? 0.9 : 0) - o.avatar.position.y) * Math.min(1, dt * 6);
+      // the ring marks the spot on the ground right under a falling squad (where it would land now)
+      if (d.chute) { o.ring.position.y = 0.35 - o.car.position.y; o.ringK = 1 + o.car.position.y / 45; } else { o.ring.position.y = 0.3; o.ringK = 1; }
+      if (d.me && d.chute && freefall && !this.reduced) this.vfx.wind(o.car.position, 55 * fallV, fallV);
       if (foot) {
         const aimAge = performance.now() - (o.avatar.userData.aimAt || 0);
-        animateAvatar(o.avatar, dt, { speed: d.chute ? 0 : spd / 1.15, fall: freefall, chute: !!d.chute && !freefall, aiming: aimAge < 900, down: !!d.down, reduced: this.reduced });
+        animateAvatar(o.avatar, dt, { speed: d.chute ? 0 : spd / 1.15, fall: freefall, chute: under, flare, landing: !d.chute && sinceLand < 0.85, aiming: aimAge < 900, down: !!d.down, reduced: this.reduced });
       }
       if (!foot) animateVehicle(o.veh, t, dt, this.reduced ? 0 : spd, this.reduced ? 0 : turn, !!d.down);
       // level of detail: far buggies drop their small parts (cabin, cage, lamps, plate)
@@ -1838,7 +1901,7 @@ export class WorldScene {
       o.aimRing.visible = this.targetKey === d.key;
       if (o.aimRing.visible) { o.aimRing.rotation.set(0, t * 2, Math.PI / 4); o.aimRing.position.y = foot ? 2.4 : 3; }
       o.label.position.y = foot ? 3.1 : 5; o.hpBar.position.y = foot ? 2.6 : 3.9;
-      if (d.me && !this.reduced) o.ring.scale.setScalar(1 + Math.sin(t * 3) * 0.05);
+      o.ring.scale.setScalar((o.ringK ?? 1) * (d.me && !this.reduced ? 1 + Math.sin(t * 3) * 0.05 : 1));
       // squads on another floor of the building you are in are hidden; inside, outdoor squads are hidden
       const inMine = this.myLevel > 0;
       o.car.visible = d.me || (!inMine && (d.level || 0) === 0) || (inMine && d.bldg === this.myBldg && (d.level || 0) === this.myLevel) || this.mode !== 'follow';
@@ -1999,21 +2062,24 @@ export class WorldScene {
       const f = meObj.car.position; const fwd = new THREE.Vector3(Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       const inFree = !!meObj.wasFree;
       if (inFree) {
-        // free fall: the camera dives with you — tight behind the shoulders, looking steeply down at the ground
+        // free fall: the camera falls with you, behind and above the shoulders, looking forward and down — the
+        // diver in the lower half of the picture, the whole campus and the horizon spread out ahead
         const sinceJump = (performance.now() - this.jumpAt) / 1000;
-        const settle = Math.min(1, sinceJump / 1.4); // first moments: tumble out of the plane, then lock on
-        const back = 9 + 6 * (1 - settle); const up = 7 + 8 * (1 - settle);
-        this.camPos.lerp(f.clone().addScaledVector(fwd, -back).add(new THREE.Vector3(0, up, 0)), Math.min(1, k * 4));
-        // aim below the diver so they sit in the upper third with the campus rushing up beneath
-        this.camTarget.lerp(f.clone().addScaledVector(fwd, 8).add(new THREE.Vector3(0, -14, 0)), Math.min(1, k * 4));
-        this.fovKick += ((this.reduced ? 0 : 8) - this.fovKick) * Math.min(1, dt * 2); // speed feel
+        const settle = Math.min(1, sinceJump / 1.6); // out of the door: wide at first (the plane pulls away), then locked on
+        const back = 6.2 + 10 * (1 - settle); const up = 3.8 + 7 * (1 - settle);
+        const shake = this.reduced ? 0 : 0.09;
+        this.camPos.lerp(f.clone().addScaledVector(fwd, -back).add(new THREE.Vector3((Math.random() - 0.5) * shake, up + (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake)), Math.min(1, k * 5));
+        this.camTarget.lerp(f.clone().addScaledVector(fwd, 18).add(new THREE.Vector3(0, -7.5, 0)), Math.min(1, k * 5));
+        this.fovKick += ((this.reduced ? 0 : 10) - this.fovKick) * Math.min(1, dt * 2); // speed feel
       } else {
-        // canopy open: pull back and up (a quick jolt as the lines take the weight), look at the landing spot
+        // under the wing: far enough back to see the canopy, the jumper and the ground ahead; the opening jolts the
+        // picture; near the ground the camera comes down behind the jumper for the landing
         const sinceOpen = (performance.now() - this.chuteAt) / 1000;
-        const jolt = this.reduced || sinceOpen > 1.2 ? 0 : Math.sin(Math.min(1, sinceOpen / 1.2) * Math.PI) * 4;
-        this.camPos.lerp(f.clone().addScaledVector(fwd, -18).add(new THREE.Vector3(0, 12 + jolt, 0)), Math.min(1, k * 2.5));
-        this.camTarget.lerp(f.clone().addScaledVector(fwd, 14).add(new THREE.Vector3(0, -22, 0)), Math.min(1, k * 2.5));
-        this.fovKick += (0 - this.fovKick) * Math.min(1, dt * 1.5);
+        const jolt = this.reduced || sinceOpen > 1.3 ? 0 : Math.sin(Math.min(1, sinceOpen / 1.3) * Math.PI) * 3.2;
+        const low = THREE.MathUtils.clamp(1 - f.y / 22, 0, 1);
+        this.camPos.lerp(f.clone().addScaledVector(fwd, -(17 - 8 * low)).add(new THREE.Vector3(0, 5.6 - 3.3 * low + jolt, 0)), Math.min(1, k * 3));
+        this.camTarget.lerp(f.clone().addScaledVector(fwd, 14).add(new THREE.Vector3(0, -2.6 + 4.2 * low, 0)), Math.min(1, k * 3));
+        this.fovKick += ((this.reduced ? 0 : 4) - this.fovKick) * Math.min(1, dt * 1.5);
       }
     } else if (this.mode === 'follow') {
       this.boardAt = 0; this.fovKick += (0 - this.fovKick) * Math.min(1, dt * 2);
