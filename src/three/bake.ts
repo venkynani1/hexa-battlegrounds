@@ -1,6 +1,7 @@
 // Baking helpers: many small static parts → one merged mesh per material bucket, coloured per vertex.
 // Keeps the draw-call count flat however much detail a prop has.
 import * as THREE from 'three';
+import { collect } from '../lib/collide';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** geometry/material reused by many objects: scene dispose skips it */
@@ -16,6 +17,15 @@ export class Baker {
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
     this.m.compose(new THREE.Vector3(...pos), quat || this.q.setFromEuler(this.e.set(...rot)), new THREE.Vector3(...scale));
     g.applyMatrix4(this.m);
+    // static props also become obstacles while a scene is being built (no-op otherwise)
+    if (!quat && !rot[0] && !rot[2]) {
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      const bb = geo.boundingBox!; const ry = rot[1]; const cs = Math.cos(ry); const sn = Math.sin(ry);
+      const ox = ((bb.min.x + bb.max.x) / 2) * scale[0]; const oz = ((bb.min.z + bb.max.z) / 2) * scale[2];
+      collect(pos[0] + ox * cs + oz * sn, pos[1] + ((bb.min.y + bb.max.y) / 2) * scale[1], pos[2] - ox * sn + oz * cs,
+        (bb.max.x - bb.min.x) * scale[0], (bb.max.y - bb.min.y) * scale[1], (bb.max.z - bb.min.z) * scale[2], ry,
+        geo.type === 'CylinderGeometry' || geo.type === 'IcosahedronGeometry' || geo.type === 'SphereGeometry');
+    }
     const c = new THREE.Color(color).convertSRGBToLinear();
     const n = g.getAttribute('position').count; const col = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }

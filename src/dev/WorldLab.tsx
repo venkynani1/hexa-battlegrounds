@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { rpc } from '../lib/api';
 import type { MapData } from '../lib/game';
 import { WorldScene, WorldState, WorldSquad } from '../three/world';
+import { debugSolids, moveBody, R_FOOT, R_BUGGY } from '../lib/collide';
 
 export default function WorldLab() {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -44,8 +45,41 @@ export default function WorldLab() {
       // the drop arrives a moment after the scene starts, so the big-screen cut plays from the top
       if (shot === 'drop') { sc.setState({ squads: others }); setTimeout(() => sc?.setState(cfg.s), 800); } else sc.setState(cfg.s);
       (window as any).__lab = { sc, cfg };
+      if (hp.get('solids')) setTimeout(() => drawSolids(map), 1500);
     });
     return () => { alive = false; sc?.dispose(); };
   }, []);
   return <div className="world3d" style={{ width: '100vw', height: '100vh' }}><canvas ref={ref} /></div>;
+}
+
+/** #solids=1 — a top-down plan of everything solid, and whether every ground place can still be reached on foot / by buggy */
+function drawSolids(map: MapData) {
+  const N = 1100; const c = document.createElement('canvas'); c.width = c.height = N;
+  c.style.cssText = 'position:fixed;inset:0;margin:auto;height:100vh;width:100vh;z-index:99;background:#0b1424';
+  const g = c.getContext('2d')!; const d = debugSolids(map);
+  const draw = (list: any[], col: string) => { g.fillStyle = col; for (const s of list) { if (s.r !== undefined) { g.beginPath(); g.arc(s.x * N, s.y * N, Math.max(1, s.r * N), 0, 7); g.fill(); } else g.fillRect(s.x0 * N, s.y0 * N, Math.max(1, (s.x1 - s.x0) * N), Math.max(1, (s.y1 - s.y0) * N)); } };
+  g.fillStyle = '#16233a'; for (const b of map.buildings || []) g.fillRect(b.x0 * N, b.y0 * N, (b.x1 - b.x0) * N, (b.y1 - b.y0) * N);
+  draw(d.ground, '#ffb347'); draw(d.walls, '#ff4d5e');
+  // flood fill from the main gate: which cells can a body stand in?
+  const report: Record<string, string[]> = {};
+  for (const [name, r, vehicle] of [['foot', R_FOOT, false], ['buggy', R_BUGGY, true]] as const) {
+    const G = 700; const free = new Uint8Array(G * G); const seen = new Uint8Array(G * G);
+    const ok = (ix: number, iy: number) => { const x = (ix + 0.5) / G; const y = (iy + 0.5) / G; const m = moveBody(map, [x, y], [x, y], { r, level: 0, vehicle }); return !m.hit; };
+    for (let i = 0; i < G * G; i++) free[i] = ok(i % G, Math.floor(i / G)) ? 1 : 0;
+    const gate = map.locations.find((l) => l.kind === 'gate')!; const q = [Math.floor(gate.x * G) + Math.floor(Math.min(0.97, gate.y) * G) * G]; seen[q[0]] = 1;
+    while (q.length) { const k = q.pop()!; const x = k % G; const y = Math.floor(k / G); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx; const ny = y + dy; if (nx < 0 || ny < 0 || nx >= G || ny >= G) continue; const nk = nx + ny * G; if (!seen[nk] && free[nk]) { seen[nk] = 1; q.push(nk); } } }
+    if (name === 'foot') { g.fillStyle = 'rgba(46,230,255,0.10)'; for (let i = 0; i < G * G; i++) if (seen[i]) g.fillRect(((i % G) / G) * N, (Math.floor(i / G) / G) * N, N / G + 0.5, N / G + 0.5); }
+    const bad: string[] = [];
+    for (const l of map.locations) {
+      if ((l.level || 0) !== 0 || l.kind === 'start' || !l.enabled || (vehicle && l.building)) continue;
+      const rad = 0.018 * 0.75; let reach = false;
+      for (let ix = Math.floor((l.x - rad) * G); ix <= (l.x + rad) * G && !reach; ix++) for (let iy = Math.floor((l.y - rad) * G); iy <= (l.y + rad) * G; iy++) if (ix >= 0 && iy >= 0 && ix < G && iy < G && seen[ix + iy * G] && Math.hypot((ix + 0.5) / G - l.x, (iy + 0.5) / G - l.y) < rad) { reach = true; break; }
+      if (!reach) bad.push(l.id);
+      if (name === 'foot') { g.strokeStyle = reach ? '#5dff9e' : '#ff00ff'; g.lineWidth = 2; g.beginPath(); g.arc(l.x * N, l.y * N, 0.018 * N, 0, 7); g.stroke(); }
+    }
+    report[name] = bad;
+  }
+  (window as any).__solids = { ground: d.ground.length, walls: d.walls.length, unreachable: report };
+  g.fillStyle = '#fff'; g.font = '14px monospace'; g.fillText(JSON.stringify((window as any).__solids), 8, 16);
+  document.body.appendChild(c);
 }

@@ -6,7 +6,9 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { friendly, rpc, store } from '../lib/api';
 import { feedText, floorLabel, floorName, locName, MapData, MATCH_PHASES, ROLES, ROLE_ORDER, Role, TIER_COLOR, lootText, GUNS, AMMO_NAME, LOOT_LEVEL } from '../lib/game';
 import { POLL_EXTRAPOLATE, predict, rivalMap, Shot, useRivals, useShots, useSquadLink } from '../lib/motion';
-import { inBuilding, walkBlocked } from '../lib/walls';
+import { inBuilding } from '../lib/walls';
+import { doorHalf, moveBody, R_BUGGY, R_FOOT } from '../lib/collide';
+import { WORLD_S } from '../lib/layout';
 import { zoneNow } from '../lib/zone';
 import { ROADS, LOTS, setLayout } from '../lib/layout';
 import { msUntil, serverTime, useNow } from '../lib/time';
@@ -423,6 +425,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const inflight = useRef(false);
   const lastLoc = useRef<string | null>(s.team.location);
   const wallToast = useRef(0);
+  const parkTry = useRef(0);
   if (import.meta.env.DEV) (window as any).__hbMe = me.current; // play-test hook (dev builds only)
   const [, tick] = useState(0);
 
@@ -492,18 +495,19 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
           L.jx = v.x;
           let nx = clamp01(L.x + wx * spd * dt); let ny = clamp01(L.y + wy * spd * dt);
           if (air) { /* falling: fly over everything */ }
-          else if (level > 0 && B) { nx = Math.max(B.x0 + 0.004, Math.min(B.x1 - 0.004, nx)); ny = Math.max(B.y0 + 0.004, Math.min(B.y1 - 0.004, ny)); }
-          else if (sealedAt(nx, ny) && !sealedAt(L.x, L.y)) { nx = L.x; ny = L.y; }
-          if (!air && !foot && level === 0 && inBuilding(map, nx, ny) && !inBuilding(map, L.x, L.y)) {
-            // a buggy stops at the building: the server parks it and the captain walks on
-            nx = L.x; ny = L.y;
-            if (t - lastSend.current > 250) sendSteer();
-          }
-          if (false && foot && map && walkBlocked(map, [L.x, L.y], [nx, ny], level, bldg)) {
-            // slide along the wall
-            if (!walkBlocked(map, [L.x, L.y], [nx, L.y], level, bldg)) ny = L.y;
-            else if (!walkBlocked(map, [L.x, L.y], [L.x, ny], level, bldg)) nx = L.x;
-            else { nx = L.x; ny = L.y; }
+          else {
+            // solid world: slide along walls, pillars, trees and parked cars; buildings are entered through the front door only
+            const m = moveBody(map, [L.x, L.y], [nx, ny], { r: foot ? R_FOOT : R_BUGGY, level, bldg, vehicle: !foot });
+            nx = m.x; ny = m.y;
+            if (sealedAt(nx, ny) && !sealedAt(L.x, L.y)) { nx = L.x; ny = L.y; }
+            // a buggy pushed against a building at its entrance: park it there and walk in
+            if (!foot && m.wall && t - parkTry.current > 2500) {
+              const Bw = buildings.find((b) => b.id === m.wall);
+              if (Bw && Math.abs(nx - Bw.door[0]) < (doorHalf(Bw) + 3) / WORLD_S && ny > Bw.y1) {
+                parkTry.current = t;
+                rpc('captain_vehicle', { p_token: token, p_in: false }).then(() => { vehRef.current = 'parked'; sfx.tap(); buzz(30); toast('Buggy parked at the entrance — walk in through the door', 'info'); refresh(); }).catch(() => {});
+              }
+            }
           }
           // velocity actually achieved (smoothed): slow phones and walls never make teammates overshoot
           const ivx = (nx - L.x) / Math.max(dt, 0.001); const ivy = (ny - L.y) / Math.max(dt, 0.001);
@@ -551,7 +555,10 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
           // glide toward the prediction; a big gap (a missed stop, a respawn) closes faster
           const gap = Math.hypot(target.x - L.x, target.y - L.y);
           const kk = Math.min(1, dt * (gap > 0.02 ? 14 : 8));
-          L.x += (target.x - L.x) * kk; L.y += (target.y - L.y) * kk;
+          const gx = L.x + (target.x - L.x) * kk; const gy = L.y + (target.y - L.y) * kk;
+          // a small gap is walked (and never through a wall); a big one is a respawn, a lift ride or a landing: snap
+          if (gap > 0.03 || airRef.current || s.team.in_plane) { L.x = gx; L.y = gy; }
+          else { const m = moveBody(map, [L.x, L.y], [gx, gy], { r: vehRef.current === 'in' ? R_BUGGY : R_FOOT, level: L.level ?? level, bldg, vehicle: vehRef.current === 'in' }); L.x = m.x; L.y = m.y; }
         }
         L.moving = moving;
       }
@@ -768,7 +775,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
     : s.team.state === 'recovery' ? { tone: 'bad', text: 'Squad down — solve the recovery puzzle' }
     : red && msUntil(red.at) > 0 ? { tone: 'warn', text: <>💥 Red zone strike in <Countdown to={red.at} /></> }
     : s.arena.phase === 'finale' && auto?.at && auto.label !== 'Round ends' && msUntil(auto.at) > 0 ? { tone: 'warn', text: <>Next: {auto.label} in <Countdown to={auto.at} /></> }
-    : s.arena.phase === 'finale' ? { tone: 'warn', text: `Finale in ${(map as any).campus === 'coimbatore' ? 'Tower D · 5th floor' : 'Training Room 14'} — open the mission` }
+    : s.arena.phase === 'finale' ? { tone: 'warn', text: `Finale in ${(map as any)?.campus === 'coimbatore' ? 'Tower D · 5th floor' : 'Training Room 14'} — open the mission` }
     : inPlane && !overCampus && msUntil(plane?.t0) > -60000 ? { tone: 'info', text: '✈ Approaching Hexaware — get ready to jump' }
     : inPlane ? { tone: 'warn', text: <>🪂 {isCaptain ? 'Press JUMP when you like the spot below' : 'Your captain decides when to jump'} · auto-jump in <Countdown to={new Date(planeLeaves).toISOString()} /></> }
     : chute ? { tone: 'info', text: <>🪂 {isCaptain ? 'Steer with the joystick' : 'Falling'} · touchdown in <Countdown to={s.team.land_at} /></> }
@@ -777,7 +784,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
     : s.arena.phase === 'play' && auto?.label === 'Finale' && auto.at && msUntil(auto.at) > 0 && msUntil(auto.at) < 120_000 ? { tone: 'warn', text: <>🏁 Finale in Training Room 14 in <Countdown to={auto.at} /></> }
     : zn.shrinking ? { tone: 'zone', text: <>☢ Zone closing · <Countdown to={new Date(zn.until!).toISOString()} /> · run to the white circle</> }
     : zoneWarn ? { tone: 'zone', text: <>Safe zone shrinks in <Countdown to={zone.next_at} /> · white circle = next zone</> }
-    : onFoot && s.team.vehicle === 'none' && level === 0 && !inB && buggy && s.arena.phase === 'play' ? { tone: 'info', text: <>🚙 {(map as any).campus === 'coimbatore' ? `Your buggy ${s.team.number} is close by` : `Walk to the parking yard — buggy ${s.team.number} waits`} · {fmtDist(buggyDist, (map as any).campus)}</>, arrow: Math.atan2(buggy[0] - myXY[0], -(buggy[1] - myXY[1])) - (me.current.yaw || 0) }
+    : onFoot && s.team.vehicle === 'none' && level === 0 && !inB && buggy && s.arena.phase === 'play' ? { tone: 'info', text: <>🚙 {(map as any)?.campus === 'coimbatore' ? `Your buggy ${s.team.number} is close by` : `Walk to the parking yard — buggy ${s.team.number} waits`} · {fmtDist(buggyDist, (map as any)?.campus)}</>, arrow: Math.atan2(buggy[0] - myXY[0], -(buggy[1] - myXY[1])) - (me.current.yaw || 0) }
     : null;
   const travelDest = s.team.state === 'traveling' && s.team.travel_to ? map?.locations.find((l) => l.id === s.team.travel_to) : null;
   primaryRef.current = primary;
@@ -812,7 +819,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       {hp > 0 && hp <= 30 && s.arena.phase === 'play' && <div className={`lowhp-vignette ${hp <= 15 ? 'crit' : ''}`} aria-hidden />}
       {target && canFight && (
         <div className={`aim ${hitFx && performance.now() - hitFx.t < 260 ? 'hit' : ''}`} aria-hidden>
-          <i /><span>SQ {target.number}{typeof target.hp === 'number' ? ` · ${target.hp} HP` : ''} · {fmtDist(target.d, (map as any).campus)}</span>
+          <i /><span>SQ {target.number}{typeof target.hp === 'number' ? ` · ${target.hp} HP` : ''} · {fmtDist(target.d, (map as any)?.campus)}</span>
           {hitFx && performance.now() - hitFx.t < 700 && <b className={hitFx.crit ? 'crit' : ''}>{hitFx.ko ? 'KNOCKED!' : `-${hitFx.dmg}`}</b>}
         </div>
       )}
@@ -878,7 +885,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       <div className="hud-bc">
         {marker ? (
           <div className="hud-marker">
-            <span className="grow"><b>{markerLoc ? (SHORT[markerLoc.id] || markerLoc.name) : 'Marker'}</b> · {fmtDist(markerDist, (map as any).campus)}{!inPlane && <> · {Math.max(1, Math.round(markerDist / (onFoot ? (world.foot_speed || 0.006) : world.speed)))} s</>}</span>
+            <span className="grow"><b>{markerLoc ? (SHORT[markerLoc.id] || markerLoc.name) : 'Marker'}</b> · {fmtDist(markerDist, (map as any)?.campus)}{!inPlane && <> · {Math.max(1, Math.round(markerDist / (onFoot ? (world.foot_speed || 0.006) : world.speed)))} s</>}</span>
             {markerLoc && isCaptain && s.arena.phase === 'play' && here?.id !== markerLoc.id && (
               <button className="btn xs primary" disabled={busy || !(canMove || (inPlane && overCampus))} onClick={() => runTo(markerLoc.id)}>{inPlane ? '🪂 Jump' : onFoot ? 'Run' : 'Drive'}</button>
             )}

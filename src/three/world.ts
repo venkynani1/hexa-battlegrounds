@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { animateAvatar, animatePlane, Avatar, disposeAvatar, makeAvatar, makeChute, makePlane } from './people';
+import { collect, collectInto, resetSolids, solidBox, solidDisc, solidEllipse, uncollected, moveBody, R_FOOT, R_BUGGY } from '../lib/collide';
 import { zoneNow } from '../lib/zone';
 import type { MapData, Building } from '../lib/game';
 import { squadHex } from '../lib/game';
@@ -367,6 +368,18 @@ const VCM = {
 // emissive tinted by vertex colour (screens, lift arrows, ceiling strips)
 VCM.glow.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor;'); };
 
+const ONE3: [number, number, number] = [1, 1, 1];
+/** every static part the scene builds is offered to the collision world (src/lib/collide.ts decides what is solid) */
+function collectGeo(geo: THREE.BufferGeometry, p: THREE.Vector3, rotY: number, sc: [number, number, number]) {
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const bb = geo.boundingBox!;
+  const ox = ((bb.min.x + bb.max.x) / 2) * sc[0]; const oz = ((bb.min.z + bb.max.z) / 2) * sc[2];
+  const c = Math.cos(rotY); const sn = Math.sin(rotY);
+  const round = geo.type === 'CylinderGeometry' || geo.type === 'IcosahedronGeometry' || geo.type === 'SphereGeometry' || geo.type === 'ConeGeometry';
+  collect(p.x + ox * c + oz * sn, p.y + ((bb.min.y + bb.max.y) / 2) * sc[1], p.z - ox * sn + oz * c,
+    (bb.max.x - bb.min.x) * sc[0], (bb.max.y - bb.min.y) * sc[1], (bb.max.z - bb.min.z) * sc[2], rotY, round);
+}
+
 /** Collects static geometry per material and merges it: thousands of props, a few draw calls. */
 class Batch {
   private m = new Map<THREE.Material, THREE.BufferGeometry[]>();
@@ -376,6 +389,7 @@ class Batch {
     this.mtx.compose(p, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY), new THREE.Vector3(...(scale || [1, 1, 1])));
     const g = geo.index ? geo.clone() : geo.clone();
     g.applyMatrix4(this.mtx);
+    collectGeo(geo, p, rotY, scale || ONE3);
     const list = this.m.get(mat) || [];
     list.push(g); this.m.set(mat, list);
   }
@@ -400,7 +414,7 @@ class Batch {
   }
 }
 
-type SquadObj = { car: THREE.Group; veh: Vehicle; avatar: Avatar; chute: THREE.Group; parked: Vehicle | null; hpBar: THREE.Sprite; hpKey: string; aimRing: THREE.Mesh;
+type SquadObj = { stuck?: number; car: THREE.Group; veh: Vehicle; avatar: Avatar; chute: THREE.Group; parked: Vehicle | null; hpBar: THREE.Sprite; hpKey: string; aimRing: THREE.Mesh;
   ring: THREE.Mesh; label: THREE.Sprite; target: THREE.Vector3; heading: number; turn: number; data: WorldSquad; sig: string; y: number;
   wasChute?: boolean; wasDown?: boolean; wasFree?: boolean; spd?: number };
 type Bldg = {
@@ -441,6 +455,7 @@ export class WorldScene {
   private camPos = new THREE.Vector3(0, 260, 220);
   private focus = new THREE.Vector3();
   private locs = new Map<string, MapData['locations'][number]>();
+  private mapData: MapData | null = null;
   private ro: ResizeObserver;
   private onPick?: (id: string) => void;
   private reduced: boolean;
@@ -504,6 +519,7 @@ export class WorldScene {
   private ambAt = 0;
 
   constructor(private canvas: HTMLCanvasElement, map: MapData, opts: { onPick?: (id: string) => void; mode?: CameraMode; onEvent?: (kind: string, p?: THREE.Vector3) => void } = {}) {
+    this.mapData = map;
     this.onPick = opts.onPick;
     this.mode = opts.mode || 'follow';
     this.reduced = document.documentElement.classList.contains('reduced-motion');
@@ -624,6 +640,8 @@ export class WorldScene {
 
   private buildWorld(map: MapData) {
     const batch = new Batch();
+    // everything built from here on is offered to the collision world (walls, street furniture, cars, trees)
+    resetSolids(); collectInto('ground');
     const M = {
       road: new THREE.MeshStandardMaterial({ map: noiseTex('#3b3f45', ['#44484f', '#34373c', '#4b4f56'], 4000, [40, 40], 256, 2), roughness: 0.95 }),
       walk: new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g) => { g.fillStyle = '#c8c1b2'; g.fillRect(0, 0, 128, 128); g.strokeStyle = 'rgba(80,70,60,0.25)'; g.lineWidth = 2; for (let i = 0; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke(); } }, [60, 60]), roughness: 0.9 }),
@@ -808,6 +826,7 @@ export class WorldScene {
       m4.compose(new THREE.Vector3(c.p.x, 0.12, c.p.z), q, one); carBody.setMatrixAt(i, m4); carCab.setMatrixAt(i, m4);
       wOff.forEach(([wx, wz], k) => { const off = new THREE.Vector3(wx, 0.34, wz).applyQuaternion(q); m4.compose(off.add(c.p), q, one); carWheel.setMatrixAt(i * 4 + k, m4); });
       carBody.setColorAt(i, col.setHex(c.c));
+      solidBox(c.p.x, c.p.z, 1.9, 4.4, c.a);
     });
     carBody.count = carCab.count = cars.length; carWheel.count = cars.length * 4;
     carBody.castShadow = true; carBody.receiveShadow = true;
@@ -892,6 +911,7 @@ export class WorldScene {
         const c = W(f.x, f.y);
         batch.add(P.disc, M.concrete, [c.x, 0.06, c.z], 0, [f.rx * S + 1.5, 1, f.ry * S + 1.5]);
         batch.add(P.disc, M.water, [c.x, 0.14, c.z], 0, [f.rx * S, 1, f.ry * S]);
+        solidEllipse(c.x, c.z, f.rx * S, f.ry * S);
         for (let i = 0; i < 14; i++) batch.add(P.disc, M.hedge, [c.x + (rnd() - 0.5) * f.rx * S * 1.4, 0.18, c.z + (rnd() - 0.5) * f.ry * S * 1.4], 0, [1.1, 1, 1.1]);
       } else if (f.kind === 'tower') {
         const c = W(f.x, f.y);
@@ -908,7 +928,8 @@ export class WorldScene {
       const off = new THREE.Vector3(horiz ? 7 : 0, 0, horiz ? 0 : 7);
       for (const sgn of [-1, 1]) batch.add(P.box, M.concrete, c.clone().addScaledVector(off, sgn).setY(3.5), 0, [1.8, 7, 1.8]);
       batch.add(P.box, new THREE.MeshStandardMaterial({ color: 0x1d4f91, roughness: 0.5 }), [c.x, 7.4, c.z], 0, horiz ? [16, 1.4, 1.4] : [1.4, 1.4, 16]);
-      batch.add(P.box, M.red, [c.x, 1.2, c.z], 0, horiz ? [10, 0.22, 0.22] : [0.22, 0.22, 10]);
+      // the boom is raised: the gate is open to squads on foot and in buggies
+      uncollected(() => batch.add(P.box, M.red, c.clone().addScaledVector(off, -0.78).setY(5.6), 0, [0.22, 9, 0.22]));
       batch.add(P.box, M.white, c.clone().addScaledVector(off, 1.6).setY(1.5), 0, [3, 3, 3]);
       const sign = labelSprite(l.name.replace(/\s*\(.*\)$/, '').toUpperCase(), '#ffffff', 'rgba(29,79,145,0.85)', 1.5);
       sign.position.set(c.x, 9.6, c.z); this.scene.add(sign);
@@ -972,12 +993,12 @@ export class WorldScene {
       if (s.palm) {
         m4.makeScale(sc, sc, sc).setPosition(p.x, 3.5 * sc, p.z); palmT.setMatrixAt(np, m4);
         m4.makeScale(sc, sc, sc).setPosition(p.x, 7.2 * sc, p.z); palmC.setMatrixAt(np, m4);
-        this.trees.push({ p: p.clone(), s: sc, palm: true }); np++;
+        this.trees.push({ p: p.clone(), s: sc, palm: true }); np++; solidDisc(p.x, p.z, 0.3 * sc);
       } else {
         m4.makeScale(sc, sc, sc).setPosition(p.x, 1.2 * sc, p.z); trunks.setMatrixAt(nt, m4);
         m4.makeScale(sc * 1.1, sc * 1.25, sc * 1.1).setPosition(p.x, 3.4 * sc, p.z); crowns.setMatrixAt(nt, m4);
         crowns.setColorAt(nt, col.setHSL(0.26 + rnd() * 0.08, 0.5, 0.26 + rnd() * 0.12));
-        this.trees.push({ p: p.clone(), s: sc, palm: false }); nt++;
+        this.trees.push({ p: p.clone(), s: sc, palm: false }); nt++; solidDisc(p.x, p.z, 0.38 * sc);
       }
     }
     trunks.count = crowns.count = nt; palmT.count = palmC.count = np;
@@ -1009,6 +1030,7 @@ export class WorldScene {
     }
 
     batch.flush(this.scene);
+    collectInto(null);
     if (S !== 560) this.scenery = buildScenery(this.scene, { S, quality: this.quality, places: PLACES, W: (x, y) => W(x, y), avoidRects: [...blds, ...(LOTS as any[])], avoidPts: map.locations.filter((l) => (l.level || 0) === 0) });
 
     this.buildPlaces(map);
@@ -1196,6 +1218,7 @@ export class WorldScene {
     const box = new THREE.BoxGeometry(1, 1, 1);
     for (let f = 0; f < b.floors; f++) {
       const fg = new THREE.Group(); const y = f * FLOOR_H;
+      collectInto({ bldg: b.id, level: f, y });
       const bt = new Batch();
       bt.add(box, slabM, [c.x, y + 0.15, c.z], 0, [w - 0.4, 0.3, d - 0.4]);
       // a clean edge band and a waist-high glass rail all round (you can see out, nothing blocks the view)
@@ -1279,6 +1302,7 @@ export class WorldScene {
       g.add(fg);
       B.floors.push(fg);
     }
+    collectInto(null);
     this.scene.add(g);
     B.interior = g;
   }
@@ -1736,7 +1760,20 @@ export class WorldScene {
       if (d.hidden) { o.car.visible = false; if (o.parked) o.parked.visible = false; continue; }
       const before = o.car.position.clone();
       // own squad follows the prediction exactly; others glide with a short smoothing
-      o.car.position.lerp(o.target, d.me && live ? 1 : Math.min(1, dt * 7));
+      if (d.me && live) o.car.position.copy(o.target);
+      else {
+        const nxt = before.clone().lerp(o.target, Math.min(1, dt * 7));
+        const gap = Math.hypot(o.target.x - before.x, o.target.z - before.z);
+        // rivals glide between position reports — and, like everyone, never through a wall, a tree or a parked car.
+        // A big gap is a respawn / lift ride; a squad held up by an obstacle for a moment is put right.
+        if (!d.chute && !d.down && gap < 16 && (o.stuck ?? 0) < 1.1) {
+          const m = moveBody(this.mapData, [before.x / S + 0.5, before.z / S + 0.5], [nxt.x / S + 0.5, nxt.z / S + 0.5], { r: d.foot ? R_FOOT : R_BUGGY, level: d.level || 0, bldg: d.bldg, vehicle: !d.foot });
+          nxt.x = (m.x - 0.5) * S; nxt.z = (m.y - 0.5) * S;
+          const made = Math.hypot(nxt.x - before.x, nxt.z - before.z);
+          o.stuck = gap > 2.5 && made < gap * dt * 2 ? (o.stuck ?? 0) + dt : 0;
+        } else o.stuck = 0;
+        o.car.position.copy(nxt);
+      }
       const step = o.car.position.clone().sub(before); step.y = 0;
       const spd = step.length() / Math.max(dt, 0.001);
       o.spd = (o.spd ?? 0) + (spd - (o.spd ?? 0)) * Math.min(1, dt * 4);
