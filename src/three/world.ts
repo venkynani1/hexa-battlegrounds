@@ -1303,10 +1303,10 @@ export class WorldScene {
         bt.add(box, stageM, [c.x, y + 0.2, nz], 0, [sw, 0.4, 5]);                       // knee-high: walked over, not a wall
         bt.add(box, goldM, [c.x, y + 0.42, nz + 2.45], 0, [sw, 0.05, 0.1]);
         for (const sx of [-1, 1]) {
-          bt.add(box, bannerM, [c.x + sx * Math.min(12, w * 0.35), y + 2.4, c.z - d / 2 + 0.7], 0, [2.2, 4.2, 0.12]);
-          bt.add(box, goldM, [c.x + sx * Math.min(12, w * 0.35), y + 0.45, c.z - d / 2 + 0.7], 0, [2.2, 0.1, 0.14]);
+          bt.add(box, bannerM, [c.x + sx * (w / 2 - 3), y + 2.4, c.z - d / 2 + 0.7], 0, [2.2, 4.2, 0.12]);
+          bt.add(box, goldM, [c.x + sx * (w / 2 - 3), y + 0.45, c.z - d / 2 + 0.7], 0, [2.2, 0.1, 0.14]);
         }
-        const sg = labelSprite(fin.name.replace(/\s*\(.*\)$/, '').toUpperCase(), '#ffd56b', 'rgba(20,12,0,0.88)', 1.2);
+        const sg = labelSprite(fin.name.replace(/\s*\(.*\)$/, '').toUpperCase(), '#ffd56b', 'rgba(20,12,0,0.88)', 0.95);
         sg.position.set(c.x, y + 3.5, c.z - d / 2 + 1.2); fg.add(sg);
       }
       if (b.floors > 1) {
