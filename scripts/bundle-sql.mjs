@@ -126,6 +126,49 @@ for (const f of files) {
   full += `\n-- ═══ ${f} ═══\ndo $hexa_run$ begin\n  if not exists (select 1 from hexa_migrations where name = '${f}') then\n    execute $hexa_mig$${sql}$hexa_mig$;\n    insert into hexa_migrations(name) values ('${f}');\n  end if;\nend $hexa_run$;\n`;
 }
 writeFileSync(new URL(FULL, fullDir), full);
+
+// ── Upgrade from v16 in a few pastes ─────────────────────────────────────────────
+// supabase/upgrade-from-v16/part-N.sql: only the migrations after LAST_V16, in pieces small enough for a web SQL editor
+// (Neon console, Supabase). Each part carries the same tracking header, so a part that already ran is skipped, and
+// part N refuses to run before part N-1 has.
+const header = full.slice(full.indexOf('create table if not exists hexa_migrations'), full.indexOf('\n-- ═══ '));
+const blocks = full.split(/\n(?=-- ═══ )/).slice(1).filter((b) => b.match(/^-- ═══ (\S+)/)[1] > LAST_V16);
+const UPG_LIMIT = 130000;
+const groups = [];
+for (const b of blocks) {
+  const g = groups[groups.length - 1];
+  if (g && g.size + b.length <= UPG_LIMIT) { g.blocks.push(b); g.size += b.length; } else groups.push({ blocks: [b], size: b.length });
+}
+const upDir = new URL('../supabase/upgrade-from-v16/', import.meta.url);
+rmSync(upDir, { recursive: true, force: true });
+mkdirSync(upDir, { recursive: true });
+groups.forEach((g, i) => {
+  const names = g.blocks.map((b) => b.match(/^-- ═══ (\S+)/)[1]);
+  const prev = i ? groups[i - 1].blocks.map((b) => b.match(/^-- ═══ (\S+)/)[1]).pop() : null;
+  const guard = prev ? `do $hexa_order$ begin
+  if to_regclass('public.hexa_migrations') is null then
+    raise exception 'Run part-1 first, then the parts in order.';
+  end if;
+  if not exists (select 1 from hexa_migrations where name = '${prev}') then
+    raise exception 'Run part-${i} first (it ends with ${prev}), then this part.';
+  end if;
+end $hexa_order$;
+` : `do $hexa_order$ begin
+  if to_regclass('public.locations_all') is null then
+    raise exception 'This database is not on v16 yet: run supabase/full/${FULL} (or npm run db:setup) instead.';
+  end if;
+end $hexa_order$;
+`;
+  const text = `-- HEXA BATTLEGROUNDS — upgrade from v16, PART ${i + 1} OF ${groups.length} (${names[0]} … ${names[names.length - 1]}).
+-- Paste into the SQL editor (Neon console or Supabase) and run; then the next part. Keeps every event, squad and score.
+-- Safe to re-run: what already ran is skipped. Pause the game (no live match) while upgrading.
+${guard}${header}
+${g.blocks.join('\n')}
+select '${i + 1 < groups.length ? `PART ${i + 1} OK — now run part-${i + 2}.sql` : 'UPGRADE COMPLETE'}' as status, (select count(*) from hexa_migrations) as migrations_recorded;
+`;
+  writeFileSync(new URL(`part-${i + 1}.sql`, upDir), text);
+  console.log(`supabase/upgrade-from-v16/part-${i + 1}.sql  ${text.length.toLocaleString()} characters (${names.join(', ')})`);
+});
 const sha = createHash('sha256').update(Buffer.from(full, 'utf8')).digest('hex');
 const ref = process.env.HEXA_REF || 'main';
 const repo = process.env.HEXA_REPO || 'venkynani1/hexa-battlegrounds';
