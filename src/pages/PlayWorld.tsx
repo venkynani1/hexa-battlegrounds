@@ -5,8 +5,10 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { friendly, rpc, store } from '../lib/api';
 import { feedText, floorLabel, floorName, locName, MapData, MATCH_PHASES, ROLES, ROLE_ORDER, Role, TIER_COLOR, lootText, GUNS, AMMO_NAME, LOOT_LEVEL } from '../lib/game';
-import { POLL_EXTRAPOLATE, predict, rivalMap, Shot, useRivals, useShots, useSquadLink } from '../lib/motion';
-import { inBuilding, walkBlocked } from '../lib/walls';
+import { alongPath, onRoute, useSquadMarker, POLL_EXTRAPOLATE, predict, rivalMap, Shot, useRivals, useShots, useSquadLink } from '../lib/motion';
+import { inBuilding } from '../lib/walls';
+import { doorHalf, moveBody, R_BUGGY, R_FOOT } from '../lib/collide';
+import { WORLD_S } from '../lib/layout';
 import { zoneNow } from '../lib/zone';
 import { ROADS, LOTS, setLayout } from '../lib/layout';
 import { msUntil, serverTime, useNow } from '../lib/time';
@@ -14,9 +16,9 @@ import { buzz, sfx } from '../lib/sound';
 import { Countdown, HpBar, Sheet, toast } from '../components/ui';
 import CampusMap, { SHORT } from '../components/CampusMap';
 import BigMap from './BigMap';
-import { fmtDist } from '../lib/campus';
+import { fmtDist, opsOf } from '../lib/campus';
 import type { WorldScene, WorldState } from '../three/world';
-import { addCapture, memKey } from '../lib/memories';
+import { addCapture, memKey, useJourneyCaptures } from '../lib/memories';
 
 const World3D = lazy(() => import('../three/World3D'));
 
@@ -43,6 +45,8 @@ function travelPos(s: any, map: MapData | null): XY | null {
     if (to && from) {
       const a = new Date(t.travel_started_at).getTime(); const b = new Date(t.travel_arrive_at).getTime();
       const p = Math.max(0, Math.min(1, (serverTime() - a) / Math.max(1, b - a)));
+      // the server's route (around buildings, in through the door) when it sent one
+      if (Array.isArray(t.travel_path) && t.travel_path.length >= 4) { const r = alongPath(t.travel_path, p); return [r.x, r.y]; }
       return [from[0] + (to.x - from[0]) * p, from[1] + (to.y - from[1]) * p];
     }
   }
@@ -75,7 +79,9 @@ function Joystick({ onMove, disabled }: { onMove: (x: number, y: number) => void
     if (m > R) { dx = (dx / m) * R; dy = (dy / m) * R; }
     setKnob({ x: dx, y: dy });
     const mag = Math.min(1, m / R);
-    onMove(mag < 0.15 ? 0 : (dx / R), mag < 0.15 ? 0 : (dy / R));
+    // deadzone, then a smooth ramp from 0 (no jump to 15 % the moment the thumb leaves the deadzone)
+    const k = mag < 0.15 ? 0 : (mag - 0.15) / 0.85 / Math.max(mag, 1e-6);
+    onMove((dx / R) * k, (dy / R) * k);
   }
   function end() {
     id.current = null; setBase(null); setKnob({ x: 0, y: 0 }); onMove(0, 0);
@@ -107,7 +113,7 @@ function Coach({ isCaptain }: { isCaptain: boolean }) {
   const [step, setStep] = useState(() => { try { return localStorage.getItem(KEY) ? -1 : 0; } catch { return 0; } });
   if (step < 0) return null;
   const tips = isCaptain ? [
-    { at: 'bl', title: 'Move', text: 'Thumb anywhere bottom-left and drag. Tap RUN to sprint. You land on foot: run to the parking yard and tap GET IN at your numbered buggy. Buggies stop at building doors — walk inside. Drag the right side to look around.' },
+    { at: 'bl', title: 'Move', text: 'Drag bottom-left to move, RUN to sprint. Walk to your numbered buggy and tap GET IN; buildings are entered on foot through the door. Drag the right side to look around.' },
     { at: 'tl', title: 'Map', text: 'Tap the minimap for the full campus. Tap a place, then Drive there.' },
     { at: 'br', title: 'Act & fight', text: 'The big button changes: OPEN BOX, CRACK a crate, SOLVE a challenge. When a rival squad is in range, hold FIRE — everyone in your squad can shoot.' },
     { at: 'tr', title: 'Lift & lockdowns', text: 'Every floor is open. Walk to the 🛗 LIFT and tap a floor number to ride up. When a building sounds its alarm, get out before the doors shut.' },
@@ -118,8 +124,8 @@ function Coach({ isCaptain }: { isCaptain: boolean }) {
   const t = tips[step];
   const done = () => { try { localStorage.setItem(KEY, '1'); } catch { /* private mode */ } setStep(-1); };
   return (
-    <div className="coach" onClick={() => (step + 1 < tips.length ? setStep(step + 1) : done())}>
-      <div className={`coach-card at-${t.at}`} role="dialog" aria-label={t.title}>
+    <div className="coach">
+      <div className={`coach-card at-${t.at}`} role="dialog" aria-label={t.title} onClick={() => (step + 1 < tips.length ? setStep(step + 1) : done())}>
         <b>{t.title}</b><p>{t.text}</p>
         <div className="row between"><span className="muted">{step + 1}/{tips.length}</span>
           <span className="row" style={{ gap: 6 }}>
@@ -211,7 +217,7 @@ function MiniMap({ map, me, yaw, squads, zone, red, drops, marker, onClick, over
   const cur = zone?.cur; const nxt = zone?.next;
   // the minimap is a local view: about a third of the campus around the squad
   setLayout((map as any).campus);
-  const span = (map as any).campus === 'coimbatore' ? 0.14 : 0.36;
+  const span = 0.36;
   const cx = me ? Math.max(span / 2, Math.min(1 - span / 2, me[0])) : 0.5; const cy = me ? Math.max(span / 2, Math.min(1 - span / 2, me[1])) : 0.5;
   const vb = `${cx - span / 2} ${cy - span / 2} ${span} ${span}`;
   const k = span / 1.04; // stroke / marker scale vs the full map
@@ -222,7 +228,6 @@ function MiniMap({ map, me, yaw, squads, zone, red, drops, marker, onClick, over
           <mask id="mm-safe"><rect x="-1" y="-1" width="3" height="3" fill="white" />{cur && <circle cx={cur[0]} cy={cur[1]} r={cur[2]} fill="black" />}</mask>
         </defs>
         <rect x="-1" y="-1" width="3" height="3" fill="#4f7f3c" />
-        {(map as any).campus === 'coimbatore' && <image href="/maps/cbe/base.webp" x={0} y={0} width={1} height={1} preserveAspectRatio="none" />}
         <>
         {ROADS.map((r: any, i: number) => <polyline key={i} points={r.pts.map((p: number[]) => p.join(',')).join(' ')} fill="none" stroke="#9aa0a6" strokeWidth={r.w} strokeLinejoin="round" />)}
         {LOTS.map((l: any) => <rect key={l.id} x={l.x0} y={l.y0} width={l.x1 - l.x0} height={l.y1 - l.y0} fill="#5d636b" />)}</>
@@ -352,7 +357,13 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const sceneRef = useRef<WorldScene | null>(null);
   const [zoom] = useState(1);
   const [mapOpen, setMapOpen] = useState(false);
-  const [marker, setMarker] = useState<XY | null>(null);
+  const [marker, setMarkerLocal] = useState<XY | null>(null);
+  // the marker is the squad's: dropping or clearing it shows on every teammate's phone
+  const pinSend = useSquadMarker(s.team.id, (m) => {
+    if (!m) { setMarkerLocal(null); return; }
+    setMarkerLocal([m.x, m.y]); sfx.tap(); buzz(15); toast(`📍 ${m.by} marked a spot on the map`, 'info');
+  });
+  const setMarker = (m: XY | null) => { setMarkerLocal(m); pinSend(m, s.me.name || 'A teammate'); };
   const [engage, setEngage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [climbing, setClimbing] = useState<string | null>(null);
@@ -363,6 +374,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
     setTimeout(() => sc.capture().then((d) => { if (d) addCapture(memKey(sRef.current), { at: Date.now(), label, data: d }); }), 700);
   });
   const sRef = useRef(s); sRef.current = s;
+  useJourneyCaptures(s, map, snap);
   const lastPts = useRef<number | null>(null);
   useEffect(() => { if (inPlane) snap.current('On the drop plane'); }, [inPlane]);
   useEffect(() => { if (chute) snap.current('Parachute open'); }, [chute]);
@@ -423,12 +435,19 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const inflight = useRef(false);
   const lastLoc = useRef<string | null>(s.team.location);
   const wallToast = useRef(0);
+  const parkTry = useRef(0);
+  const routeStuck = useRef(0);
+  const pendingFinal = useRef(false);
+  const m0wall = useRef<string | null>(null);
+  const lastAck = useRef(0);
+  /** the captain's momentum: velocity (map units / s), speed along the heading and the heading itself */
+  const momentum = useRef({ vx: 0, vy: 0, s: 0, h: 0 });
   if (import.meta.env.DEV) (window as any).__hbMe = me.current; // play-test hook (dev builds only)
   const [, tick] = useState(0);
 
   useEffect(() => {
     me.current.level = level; me.current.bldg = bldg;
-    if (steering.current || !serverPos) return;
+    if (steering.current || !serverPos || inflight.current || pendingFinal.current || performance.now() - lastAck.current < 600) return;
     if (s.team.state === 'traveling') return; // the loop interpolates
     const d = Math.hypot(me.current.x - serverPos[0], me.current.y - serverPos[1]);
     // teammates follow the captain's live feed; only a big disagreement snaps them to the server
@@ -438,7 +457,8 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const sealedAt = (x: number, y: number) => buildings.find((b) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && lock.some((l) => l.b === b.id && l.l === null && l.sealed));
 
   async function sendSteer(final = false) {
-    if (inflight.current) return;
+    // a stop must reach the server: if a send is in flight, the final one goes right after it
+    if (inflight.current) { if (final) pendingFinal.current = true; return; }
     inflight.current = true;
     lastSend.current = performance.now();
     try {
@@ -461,7 +481,15 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       if (!/moving too fast/i.test(m)) toast(m, 'bad');
       steering.current = false; vec.current = { x: 0, y: 0 };
       refresh();
-    } finally { inflight.current = false; }
+    } finally {
+      inflight.current = false; lastAck.current = performance.now();
+      if (pendingFinal.current) { pendingFinal.current = false; sendSteer(true); }
+    }
+  }
+  /** make sure the server has the captain's real position before something that depends on it (buggy in/out) */
+  async function flushSteer() {
+    for (let i = 0; i < 20 && inflight.current; i++) await new Promise((r) => setTimeout(r, 50));
+    await sendSteer(true);
   }
 
   // movement loop (RAF)
@@ -481,7 +509,8 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       if (isCaptain) {
         const v = vec.current;
         const mag = Math.hypot(v.x, v.y);
-        if (mag > 0 && canMove) {
+        const mo = momentum.current;
+        if ((mag > 0 || Math.hypot(mo.vx, mo.vy) > 2e-4) && canMove) {
           steering.current = true;
           // the joystick is relative to where the camera looks (push up = drive forward)
           const yaw = L.yaw || 0; const c = Math.cos(yaw); const sn = Math.sin(yaw);
@@ -490,25 +519,56 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
           const foot = vehRef.current !== 'in';
           const spd = air ? (world.glide_speed || 0.018) : foot ? (world.foot_speed || 0.013) * (runRef.current ? 1 : 0.6) : world.speed;
           L.jx = v.x;
-          let nx = clamp01(L.x + wx * spd * dt); let ny = clamp01(L.y + wy * spd * dt);
-          if (air) { /* falling: fly over everything */ }
-          else if (level > 0 && B) { nx = Math.max(B.x0 + 0.004, Math.min(B.x1 - 0.004, nx)); ny = Math.max(B.y0 + 0.004, Math.min(B.y1 - 0.004, ny)); }
-          else if (sealedAt(nx, ny) && !sealedAt(L.x, L.y)) { nx = L.x; ny = L.y; }
-          if (!air && !foot && level === 0 && inBuilding(map, nx, ny) && !inBuilding(map, L.x, L.y)) {
-            // a buggy stops at the building: the server parks it and the captain walks on
-            nx = L.x; ny = L.y;
-            if (t - lastSend.current > 250) sendSteer();
+          // momentum: nothing starts or stops in an instant. On foot and in the air the body eases to the stick;
+          // a buggy drives where it points — it accelerates, brakes, slows for sharp turns and cannot slide sideways
+          if (!foot && !air) {
+            if (mag > 0) {
+              const want = Math.atan2(wx, -wy);
+              if (mo.s < spd * 0.03) mo.h = want; // pulling away from rest: the buggy is already turned that way
+              let dh = want - mo.h; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
+              const rate = 2.9 * (0.4 + 0.6 * Math.min(1, mo.s / (spd * 0.5)));
+              mo.h += Math.max(-rate * dt, Math.min(rate * dt, dh));
+              const target = spd * Math.min(1, mag) * Math.max(0.3, Math.cos(Math.min(Math.PI / 2, Math.abs(dh))));
+              mo.s += Math.max(-(spd / 0.4) * dt, Math.min((spd / 0.9) * dt, target - mo.s));
+            } else mo.s = Math.max(0, mo.s - (spd / 0.55) * dt);
+            mo.vx = Math.sin(mo.h) * mo.s; mo.vy = -Math.cos(mo.h) * mo.s;
+          } else {
+            const kk = 1 - Math.exp(-dt / (air ? 0.4 : mag > 0 ? 0.13 : 0.09));
+            mo.vx += (wx * spd - mo.vx) * kk; mo.vy += (wy * spd - mo.vy) * kk;
+            mo.s = Math.hypot(mo.vx, mo.vy); if (mo.s > 1e-5) mo.h = Math.atan2(mo.vx, -mo.vy);
           }
-          if (false && foot && map && walkBlocked(map, [L.x, L.y], [nx, ny], level, bldg)) {
-            // slide along the wall
-            if (!walkBlocked(map, [L.x, L.y], [nx, L.y], level, bldg)) ny = L.y;
-            else if (!walkBlocked(map, [L.x, L.y], [L.x, ny], level, bldg)) nx = L.x;
-            else { nx = L.x; ny = L.y; }
+          let nx = clamp01(L.x + mo.vx * dt); let ny = clamp01(L.y + mo.vy * dt);
+          const ax = nx; const ay = ny;
+          if (air) { /* falling: fly over everything */ }
+          else {
+            // solid world: slide along walls, pillars, trees and parked cars; buildings are entered through the front door only
+            const m = moveBody(map, [L.x, L.y], [nx, ny], { r: foot ? R_FOOT : R_BUGGY, level, bldg, vehicle: !foot });
+            nx = m.x; ny = m.y; m0wall.current = m.wall;
+            if (sealedAt(nx, ny) && !sealedAt(L.x, L.y)) { nx = L.x; ny = L.y; }
+            // a buggy pushed against a building at its entrance: park it there and walk in
+            if (!foot && m.wall && t - parkTry.current > 2500) {
+              const Bw = buildings.find((b) => b.id === m.wall);
+              if (Bw && Math.abs(nx - Bw.door[0]) < (doorHalf(Bw) + 3) / WORLD_S && ny > Bw.y1) {
+                parkTry.current = t;
+                flushSteer().then(() => rpc('captain_vehicle', { p_token: token, p_in: false })).then(() => { vehRef.current = 'parked'; sfx.tap(); buzz(30); toast('Buggy parked at the entrance — walk in through the door', 'info'); refresh(); }).catch(() => {});
+              }
+            }
+          }
+          // running into something takes the speed off
+          if (Math.hypot(nx - ax, ny - ay) > 1e-7) {
+            const avx = (nx - L.x) / Math.max(dt, 0.001); const avy = (ny - L.y) / Math.max(dt, 0.001); const ach = Math.hypot(avx, avy);
+            if (!foot && !air && ach > spd * 0.05) {
+              // a buggy glances off: it turns along the wall and keeps the speed that runs along it (time-based scrape loss)
+              mo.h = Math.atan2(avx, -avy); mo.s = Math.min(mo.s, ach) * Math.pow(0.7, dt);
+              mo.vx = Math.sin(mo.h) * mo.s; mo.vy = -Math.cos(mo.h) * mo.s;
+            } else { mo.vx = avx; mo.vy = avy; mo.s = Math.min(mo.s, ach); }
+            // pushing the buggy into a building away from its door: say where to park
+            if (!foot && !air && m0wall.current && performance.now() - wallToast.current > 5000) { wallToast.current = performance.now(); toast('Buggies cannot go inside — drive to the door to park', 'info'); }
           }
           // velocity actually achieved (smoothed): slow phones and walls never make teammates overshoot
           const ivx = (nx - L.x) / Math.max(dt, 0.001); const ivy = (ny - L.y) / Math.max(dt, 0.001);
           L.vx = (L.vx || 0) * 0.75 + ivx * 0.25; L.vy = (L.vy || 0) * 0.75 + ivy * 0.25;
-          L.x = nx; L.y = ny; L.moving = true; L.joy = true;
+          L.x = nx; L.y = ny; L.moving = true; L.joy = mag > 0;
           link.send({ x: L.x, y: L.y, vx: L.vx, vy: L.vy, l: level, h: yaw });
           const since = t - lastSend.current;
           let soon = false;
@@ -522,15 +582,25 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
           const turn = Math.abs(Math.atan2(Math.sin(dir - sentDir.current), Math.cos(dir - sentDir.current)));
           if (since > 1000 || soon || (turn > 0.6 && since > 400)) { sentDir.current = dir; sendSteer(); }
         } else {
-          L.joy = false;
+          L.joy = false; mo.vx = 0; mo.vy = 0; mo.s = 0;
           if (steering.current) {
             steering.current = false; L.moving = false; L.vx = 0; L.vy = 0;
             link.send({ x: L.x, y: L.y, vx: 0, vy: 0, l: level }, true);
             setTimeout(() => sendSteer(true), 40);
           }
           const tp = travelPos(s, map);
-          if (s.team.state === 'traveling' && tp) { L.x = tp[0]; L.y = tp[1]; L.moving = true; }
-          else L.moving = false;
+          if (s.team.state === 'traveling' && tp) {
+            const gap = Math.hypot(tp[0] - L.x, tp[1] - L.y);
+            // on the route; small things in the way (a tree, a bollard, a parked car) are walked round, not through
+            if (gap > 0.03 || airRef.current || !s.team.dropped || (routeStuck.current > 1) ) { L.x = tp[0]; L.y = tp[1]; routeStuck.current = 0; }
+            else {
+              const kk = Math.min(1, dt * 10);
+              const m = moveBody(map, [L.x, L.y], [L.x + (tp[0] - L.x) * kk, L.y + (tp[1] - L.y) * kk], { r: vehRef.current === 'in' ? R_BUGGY : R_FOOT, level, bldg, vehicle: vehRef.current === 'in' && !inBuilding(map, tp[0], tp[1]) });
+              routeStuck.current = gap > 0.006 && Math.hypot(m.x - L.x, m.y - L.y) < gap * dt * 2 ? routeStuck.current + dt : 0;
+              L.x = m.x; L.y = m.y;
+            }
+            L.moving = true;
+          } else L.moving = false;
         }
       } else {
         // teammate: glide along the captain's broadcast (dead reckoning), else the server's position
@@ -551,7 +621,10 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
           // glide toward the prediction; a big gap (a missed stop, a respawn) closes faster
           const gap = Math.hypot(target.x - L.x, target.y - L.y);
           const kk = Math.min(1, dt * (gap > 0.02 ? 14 : 8));
-          L.x += (target.x - L.x) * kk; L.y += (target.y - L.y) * kk;
+          const gx = L.x + (target.x - L.x) * kk; const gy = L.y + (target.y - L.y) * kk;
+          // a small gap is walked (and never through a wall); a big one is a respawn, a lift ride or a landing: snap
+          if (gap > 0.03 || airRef.current || s.team.in_plane) { L.x = gx; L.y = gy; }
+          else { const car = vehRef.current === 'in' && !inBuilding(map, target.x, target.y); const m = moveBody(map, [L.x, L.y], [gx, gy], { r: car ? R_BUGGY : R_FOOT, level: L.level ?? level, bldg, vehicle: car }); L.x = m.x; L.y = m.y; }
         }
         L.moving = moving;
       }
@@ -595,7 +668,9 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const fireBusy = useRef(false);
   const targetRef = useRef(target); targetRef.current = target;
   const sendShot = useShots(s.arena.id, (sh: Shot) => {
-    sceneRef.current?.shot(sh.a, sh.b, sh.hit);
+    // own shots were drawn the instant the trigger was pulled: only the server's ruling is added here
+    if (sh.a === s.team.number && (sh as any).mine) sceneRef.current?.impact(sh.b, sh.hit, sh);
+    else sceneRef.current?.shot(sh.a, sh.b, sh.hit, sh);
     if (sh.b === s.team.number && sh.hit) {
       // hit from a direction: show it on the screen edge
       const from = squads.find((x: any) => x.number === sh.a);
@@ -603,38 +678,67 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       const fp = rv ? [rv.x, rv.y] : from?.pos;
       const ang = fp ? Math.atan2(fp[0] - me.current.x, -(fp[1] - me.current.y)) - (me.current.yaw || 0) : 0;
       setHurt({ t: performance.now(), ang }); sfx.damage(); buzz(sh.crit ? [60, 40, 60] : 40);
-      if (sh.ko) { toast(`Squad ${sh.a} knocked your squad out!`, 'bad'); refresh(); }
+      lastHitBy.current = sh.a;
+      if (sh.ko) refresh(); // the server's state says whether we are really down (a broadcast alone could be faked)
     }
   });
   const [elim, setElim] = useState<{ t: number; n: number; pts: number } | null>(null);
+  const lastHitBy = useRef<number | null>(null);
+  const wasDown = useRef(s.team.state === 'recovery');
+  useEffect(() => {
+    const down = s.team.state === 'recovery';
+    if (down && !wasDown.current) toast(lastHitBy.current ? `Squad ${lastHitBy.current} knocked your squad out!` : 'Your squad is down — recovering', 'bad');
+    wasDown.current = down;
+  }, [s.team.state]);
+  // firing (fps-shooter skill): shots on a scheduled clock at the gun's rate; one request may wait while another is
+  // in flight; nothing is drawn while reloading; the server's ruling on an edge case is a miss, not an error
+  const weaponRef = useRef(weapon); weaponRef.current = weapon;
+  const reloadRef = useRef(0); reloadRef.current = reloadAt;
+  const wantFire = useRef(false);
+  const lastShot = useRef(0);
+  const SOFT = ['TOO_FAST', 'RELOADING', 'OUT_OF_RANGE', 'NO_LINE_OF_SIGHT', 'TARGET_PROTECTED', 'TARGET_DOWN', 'NO_TARGET'];
   async function fireOnce() {
-    const tg = targetRef.current;
+    const tg = targetRef.current; const w = weaponRef.current;
     if (!tg || fireBusy.current) return;
-    if (reloadAt > performance.now()) return;
-    fireBusy.current = true;
+    if (reloadRef.current > performance.now()) return;
+    const rate = w.rate || 650;
+    if (performance.now() - lastShot.current < rate * 0.85) return; // the server refuses shots closer than 0.8 × rate
+    fireBusy.current = true; lastShot.current = performance.now();
     try {
+      // the shot is seen and heard the moment the trigger is pulled; hit or miss follows from the server
+      sceneRef.current?.fire(s.team.number, tg.number, w.id);
+      sfx.weapon(w.id); buzz(10);
       const r = await rpc<any>('squad_fire', { p_token: token, p_target: tg.id });
-      sfx.weapon(); buzz(10);
-      sendShot({ a: s.team.number, b: tg.number, hit: r.hit, crit: r.crit, dmg: r.dmg, ko: r.knocked, w: r.weapon?.id });
+      sendShot({ a: s.team.number, b: tg.number, hit: r.hit, crit: r.crit, dmg: r.dmg, ko: r.knocked, w: r.weapon?.id, mine: true } as Shot);
       setAmmo(r.mag);
       if (r.out_of_ammo) toast(`Out of ${AMMO_NAME[r.weapon?.ammo] || 'ammo'} — switched to ${r.weapon?.name || 'the pistol'}`, 'warn');
-      if (r.reload_until) { setReloadAt(performance.now() + Math.max(300, msUntil(r.reload_until))); sfx.tap(); }
+      if (r.reload_until) { const until = performance.now() + Math.max(300, msUntil(r.reload_until)); reloadRef.current = until; setReloadAt(until); sfx.tap(); }
       if (r.hit) setHitFx({ t: performance.now(), crit: r.crit, dmg: r.dmg, ko: r.knocked });
       if (r.knocked) { snap.current(`Eliminated Squad ${tg.number}`); sfx.success(); buzz([80, 40, 120]); setElim({ t: performance.now(), n: tg.number, pts: r.elimination?.points ?? 100 }); toast(`ELIMINATED Squad ${tg.number}! +${r.elimination?.points ?? 100} points · their death box is on the ground`, 'good'); refresh(); }
     } catch (e: any) {
       const code = e?.code || '';
-      if (!['TOO_FAST', 'RELOADING'].includes(code)) { firing.current = false; toast(friendly(e), 'bad'); }
+      if (SOFT.includes(code)) sceneRef.current?.impact(tg.number, false); // already drawn: it lands as a miss
+      else { firing.current = false; wantFire.current = false; toast(friendly(e), 'bad'); }
     } finally { fireBusy.current = false; }
   }
   function startFire() {
-    if (firing.current) return;
+    wantFire.current = true;
+    if (firing.current || !targetRef.current) return;
     firing.current = true;
-    const loop = () => { if (!firing.current) return; fireOnce(); setTimeout(loop, (weapon.rate || 650) + 40); };
+    let next = performance.now();
+    const loop = () => {
+      if (!firing.current) return;
+      const now = performance.now(); const rate = weaponRef.current.rate || 650;
+      if (next < now - rate) next = now;          // an idle gap: no banked shots
+      if (next <= now) { fireOnce(); next += rate; }
+      setTimeout(loop, Math.max(16, Math.min(rate, next - performance.now())));
+    };
     loop();
   }
-  const stopFire = () => { firing.current = false; };
+  const stopFire = () => { firing.current = false; wantFire.current = false; };
   useEffect(() => () => { firing.current = false; }, []);
-  useEffect(() => { if (!target) firing.current = false; }, [target?.id]);
+  // a held trigger stops when the target goes, and starts by itself when one comes into range
+  useEffect(() => { if (!target) firing.current = false; else if (wantFire.current && !firing.current) startFire(); }, [target?.id]);
   const reloading = reloadAt > performance.now();
   const elimOn = !!elim && performance.now() - elim.t < 2600;
   const ammoLeft = ammo ?? s.me.mag ?? weapon.mag;
@@ -678,7 +782,10 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   const state: WorldState = useMemo(() => ({
     squads: squads.filter((x: any) => x.pos).map((x: any) => {
       const mine = x.id === s.team.id;
-      const rv = rivals.current.get(x.id);
+      const rv0 = rivals.current.get(x.id);
+      // a rival on a server route is drawn on that route (exact, no guessing between position reports)
+      const rt = !mine && rv0 ? onRoute(rv0.q, now) : null;
+      const rv = rt && rv0 ? { ...rv0, x: rt.x, y: rt.y, vx: rt.vx, vy: rt.vy, t: now } : rv0;
       const fresh = rv && now - rv.t < 5000;
       return {
         key: x.id, number: x.number, me: mine, ally: x.allied, inBattle: x.in_battle, down: x.state === 'recovery', moving: x.traveling,
@@ -736,7 +843,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
   else if (s.team.state === 'recovery') primary = { icon: 'med', label: 'REVIVE', sub: 'recovery', tone: 'good', onClick: openMission };
   else if (isCaptain && dropsHere.length) primary = { icon: 'crate', label: 'CRACK', sub: dropsHere[0].tier === 'vault' ? 'VAULT' : `${dropsHere[0].tier} crate`, tone: 'gold', disabled: busy, onClick: () => act('captain_claim_airdrop', { p_airdrop: dropsHere[0].id }).then((r) => r && openMission()) };
   else if (isCaptain && inPlane && overCampus) primary = { icon: 'chute', label: 'JUMP', sub: 'now', tone: 'gold', disabled: busy,
-    onClick: () => act('captain_jump', {}).then((r) => { if (r) { sfx.go(); buzz([40, 30, 80]); toast('🪂 Jumped! Steer with the joystick — the parachute opens by itself', 'good'); setMarker(null); } }) };
+    onClick: () => act('captain_jump', {}).then((r) => { if (r) { sfx.go(); buzz([40, 30, 80]); toast('🪂 Jumped! Steer with the joystick — the parachute opens by itself', 'good'); setMarkerLocal(null); } }) };
   else if (isCaptain && here && here.kind !== 'stairs' && s.arena.phase === 'play') primary = { icon: 'box', label: 'OPEN BOX', sub: searchesLeft > 0 ? `${searchesLeft} left` : 'area empty', tone: 'primary', disabled: busy || searchesLeft <= 0 || s.team.state !== 'idle', onClick: () => act('captain_explore', {}).then((r) => r && openMission()) };
   const medkits = s.inventory?.medkit || 0;
   const jammers = s.inventory?.jammer || 0;
@@ -768,26 +875,34 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
     : s.team.state === 'recovery' ? { tone: 'bad', text: 'Squad down — solve the recovery puzzle' }
     : red && msUntil(red.at) > 0 ? { tone: 'warn', text: <>💥 Red zone strike in <Countdown to={red.at} /></> }
     : s.arena.phase === 'finale' && auto?.at && auto.label !== 'Round ends' && msUntil(auto.at) > 0 ? { tone: 'warn', text: <>Next: {auto.label} in <Countdown to={auto.at} /></> }
-    : s.arena.phase === 'finale' ? { tone: 'warn', text: `Finale in ${(map as any).campus === 'coimbatore' ? 'Tower D · 5th floor' : 'Training Room 14'} — open the mission` }
+    : s.arena.phase === 'finale' ? { tone: 'warn', text: `Finale in ${opsOf((map as any)?.campus).final} — open the mission` }
     : inPlane && !overCampus && msUntil(plane?.t0) > -60000 ? { tone: 'info', text: '✈ Approaching Hexaware — get ready to jump' }
     : inPlane ? { tone: 'warn', text: <>🪂 {isCaptain ? 'Press JUMP when you like the spot below' : 'Your captain decides when to jump'} · auto-jump in <Countdown to={new Date(planeLeaves).toISOString()} /></> }
-    : chute ? { tone: 'info', text: <>🪂 {isCaptain ? 'Steer with the joystick' : 'Falling'} · touchdown in <Countdown to={s.team.land_at} /></> }
+    : chute ? (() => {
+        // altimeter: free fall first (the canopy opens by itself), then the glide under the wing
+        const alt = sceneRef.current?.altitude?.(); const ph = sceneRef.current?.dropPhase?.();
+        const altTxt = alt != null ? <b style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(alt / 5) * 5} m</b> : null;
+        return { tone: 'info' as const, text: ph === 'free'
+          ? <>🪂 FREE FALL {altTxt} · {isCaptain ? 'steer with the stick' : 'captain steers'}</>
+          : alt != null && alt < 2 || msUntil(s.team.land_at) < 300 ? <>🪂 Touching down…</> // the server confirms the landing a moment later
+          : <>🪂 CANOPY {altTxt} · {isCaptain ? 'steer to the ring' : 'gliding in'} · <Countdown to={s.team.land_at} /></> };
+      })()
     : zn.shrinking && outside ? { tone: 'bad', text: <>☢ The zone is closing in — {zoneRaw?.dps ?? 1} HP/s outside!</>, arrow: zoneArrow }
     : nextLock && msUntil(nextLock.at) > 0 ? { tone: 'warn', text: <>🚨 {floorName(nextLock.n, nextLock.l)} seals in <Countdown to={nextLock.at} /></> }
-    : s.arena.phase === 'play' && auto?.label === 'Finale' && auto.at && msUntil(auto.at) > 0 && msUntil(auto.at) < 120_000 ? { tone: 'warn', text: <>🏁 Finale in Training Room 14 in <Countdown to={auto.at} /></> }
+    : s.arena.phase === 'play' && auto?.label === 'Finale' && auto.at && msUntil(auto.at) > 0 && msUntil(auto.at) < 120_000 ? { tone: 'warn', text: <>🏁 Finale in {opsOf((map as any).campus).final} in <Countdown to={auto.at} /></> }
     : zn.shrinking ? { tone: 'zone', text: <>☢ Zone closing · <Countdown to={new Date(zn.until!).toISOString()} /> · run to the white circle</> }
     : zoneWarn ? { tone: 'zone', text: <>Safe zone shrinks in <Countdown to={zone.next_at} /> · white circle = next zone</> }
-    : onFoot && s.team.vehicle === 'none' && level === 0 && !inB && buggy && s.arena.phase === 'play' ? { tone: 'info', text: <>🚙 {(map as any).campus === 'coimbatore' ? `Your buggy ${s.team.number} is close by` : `Walk to the parking yard — buggy ${s.team.number} waits`} · {fmtDist(buggyDist, (map as any).campus)}</>, arrow: Math.atan2(buggy[0] - myXY[0], -(buggy[1] - myXY[1])) - (me.current.yaw || 0) }
+    : onFoot && s.team.vehicle === 'none' && level === 0 && !inB && buggy && s.arena.phase === 'play' ? { tone: 'info', text: <>🚙 Walk to the parking yard — buggy {s.team.number} waits · {fmtDist(buggyDist, (map as any)?.campus)}</>, arrow: Math.atan2(buggy[0] - myXY[0], -(buggy[1] - myXY[1])) - (me.current.yaw || 0) }
     : null;
   const travelDest = s.team.state === 'traveling' && s.team.travel_to ? map?.locations.find((l) => l.id === s.team.travel_to) : null;
   primaryRef.current = primary;
   fireKeys.current = {
-    start: () => { if (canFight && target) startFire(); }, stop: stopFire,
+    start: () => { if (canFight) startFire(); }, stop: stopFire,
     run: () => { if (isCaptain && onFoot) { const v = !runRef.current; setRunning(v); store.set('hb_run', v ? '1' : '0'); sfx.tap(); } },
   };
   const fpv = false; // open floors are shown from behind the captain (third person), like Free Fire
   const world3d: WorldState = { ...state, zone: zoneRaw, plane: s.arena.phase === 'play' ? plane : null, fpv, target: target?.id || null,
-    waypoint: marker ? { x: marker[0], y: marker[1] } : null, route: travelDest && s.team.dropped ? { x: travelDest.x, y: travelDest.y } : null };
+    waypoint: marker ? { x: marker[0], y: marker[1] } : null, route: travelDest && s.team.dropped ? { x: travelDest.x, y: travelDest.y, path: Array.isArray(s.team.travel_path) ? s.team.travel_path : undefined } : null };
   const where = here ? (SHORT[here.id] || here.name) : inB ? inB.name : travelDest ? null : 'Open ground';
 
   return (
@@ -812,7 +927,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       {hp > 0 && hp <= 30 && s.arena.phase === 'play' && <div className={`lowhp-vignette ${hp <= 15 ? 'crit' : ''}`} aria-hidden />}
       {target && canFight && (
         <div className={`aim ${hitFx && performance.now() - hitFx.t < 260 ? 'hit' : ''}`} aria-hidden>
-          <i /><span>SQ {target.number}{typeof target.hp === 'number' ? ` · ${target.hp} HP` : ''} · {fmtDist(target.d, (map as any).campus)}</span>
+          <i /><span>SQ {target.number}{typeof target.hp === 'number' ? ` · ${target.hp} HP` : ''} · {fmtDist(target.d, (map as any)?.campus)}</span>
           {hitFx && performance.now() - hitFx.t < 700 && <b className={hitFx.crit ? 'crit' : ''}>{hitFx.ko ? 'KNOCKED!' : `-${hitFx.dmg}`}</b>}
         </div>
       )}
@@ -821,7 +936,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       <div className="hud-tl">
         {map && <MiniMap map={map} me={myXY} yaw={me.current.yaw || 0} squads={squads.map((x: any) => ({ ...x, me: x.id === s.team.id }))} zone={zone} red={red}
           drops={s.airdrops || []} marker={marker} overview={false} lock={lock} level={level}
-          tag={zoneWarn ? <>☢ <Countdown to={zone.next_at} /></> : <>Zone {zone?.stage ?? s.arena.zone_stage}/5</>} warn={zoneWarn}
+          tag={zoneWarn ? <>☢ <Countdown to={zone.next_at} /></> : <>Ring {zone?.stage ?? s.arena.zone_stage}/5</>} warn={zoneWarn}
           onClick={() => { sfx.tap(); setMapOpen(true); }} />}
         <SquadStrip s={s} />
         {(s.mission || s.battle) && (
@@ -843,7 +958,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
         {banner && (
           <div className={`hud-banner ${banner.tone}`} role="status">
             {banner.arrow != null && <span className="arrow" style={{ transform: `rotate(${banner.arrow}rad)` }} aria-hidden>➤</span>}
-            {banner.text}
+            <span className="hb-text">{banner.text}</span>
           </div>
         )}
       </div>
@@ -878,7 +993,7 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       <div className="hud-bc">
         {marker ? (
           <div className="hud-marker">
-            <span className="grow"><b>{markerLoc ? (SHORT[markerLoc.id] || markerLoc.name) : 'Marker'}</b> · {fmtDist(markerDist, (map as any).campus)}{!inPlane && <> · {Math.max(1, Math.round(markerDist / (onFoot ? (world.foot_speed || 0.006) : world.speed)))} s</>}</span>
+            <span className="grow"><b>{markerLoc ? (SHORT[markerLoc.id] || markerLoc.name) : 'Marker'}</b> · {fmtDist(markerDist, (map as any)?.campus)}{!inPlane && <> · {Math.max(1, Math.round(markerDist / (onFoot ? (world.foot_speed || 0.006) : world.speed)))} s</>}</span>
             {markerLoc && isCaptain && s.arena.phase === 'play' && here?.id !== markerLoc.id && (
               <button className="btn xs primary" disabled={busy || !(canMove || (inPlane && overCampus))} onClick={() => runTo(markerLoc.id)}>{inPlane ? '🪂 Jump' : onFoot ? 'Run' : 'Drive'}</button>
             )}
@@ -943,10 +1058,10 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
           </button>
         )}
         {isCaptain && nearBuggy && canMove && (
-          <button className="act md getin" disabled={busy} onClick={() => act('captain_vehicle', { p_in: true }).then((r) => { if (r) { vehRef.current = 'in'; sfx.go(); buzz(30); toast('Engine on — drive!', 'good'); } })} aria-label="Get in your buggy"><Icon name="car" /><small>GET IN</small></button>
+          <button className="act md getin" disabled={busy} onClick={() => flushSteer().then(() => act('captain_vehicle', { p_in: true })).then((r) => { if (r) { vehRef.current = 'in'; sfx.go(); buzz(30); toast('Engine on — drive!', 'good'); } })} aria-label="Get in your buggy"><Icon name="car" /><small>GET IN</small></button>
         )}
         {isCaptain && s.team.vehicle === 'in' && canMove && level === 0 && (
-          <button className="act md" disabled={busy} onClick={() => act('captain_vehicle', { p_in: false }).then((r) => { if (r) vehRef.current = 'parked'; })} aria-label="Get out of the buggy"><Icon name="car" /><small>OUT</small></button>
+          <button className="act md" disabled={busy} onClick={() => flushSteer().then(() => act('captain_vehicle', { p_in: false })).then((r) => { if (r) vehRef.current = 'parked'; })} aria-label="Get out of the buggy"><Icon name="car" /><small>OUT</small></button>
         )}
         {isCaptain && medkits > 0 && hp < 100 && s.team.state !== 'recovery' && (
           <button className="act md good" disabled={busy} onClick={() => act('captain_use_item', { p_item: 'medkit' }, '+ HP')} aria-label="Use med kit"><Icon name="med" /><small>{medkits}</small></button>
@@ -959,7 +1074,8 @@ export default function WorldTab({ s, token, map, refresh, openMission, openSqua
       </div>
 
       {elimOn && elim && <div className="elim-banner" key={elim.t}><b>ELIMINATED</b><span>Squad {elim.n} · +{elim.pts}</span></div>}
-      <Coach isCaptain={isCaptain} />
+      {/* the tips wait until the squad is on the ground: never during the jump, never over an open sheet */}
+      {s.team.dropped !== false && !chute && !inPlane && !mapOpen && <Coach isCaptain={isCaptain} />}
 
       {mapOpen && map && (
         <BigMap map={map} me={myXY} yaw={me.current.yaw || 0} title={`Map · Phase ${phase} ${MATCH_PHASES[phase]?.name || ''}`}

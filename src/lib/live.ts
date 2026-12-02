@@ -62,8 +62,9 @@ export function useLive<T = any>(fetcher: () => Promise<T>, opts: Options) {
 
   // ping → jittered refresh (spreads 60 phones over ~300 ms instead of a spike)
   const onPing = useCallback(() => {
-    clearTimeout(debounce.current);
-    debounce.current = setTimeout(() => refresh(), 150 + Math.random() * 1850); // spread a map's phones over ~2 s
+    // a refresh already waiting covers this ping too (a flood of pings must never keep postponing it)
+    if (debounce.current) return;
+    debounce.current = setTimeout(() => { debounce.current = undefined as any; refresh(); }, 150 + Math.random() * 1850); // spread a map's phones over ~2 s
   }, [refresh]);
 
   useEffect(() => {

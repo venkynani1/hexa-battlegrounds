@@ -5,8 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDist } from '../lib/campus';
 import type { MapData } from '../lib/game';
 import { floorLabel, TIER_COLOR, lootColor } from '../lib/game';
-import { ROADS, LOTS, FEATURES, PLACES, setLayout } from '../lib/layout';
-import { OSM_CREDIT } from '../components/CityLayers';
+import { ROADS, LOTS, FEATURES, baseId, setLayout } from '../lib/layout';
 import { Countdown } from '../components/ui';
 import { msUntil } from '../lib/time';
 import { SHORT } from '../components/CampusMap';
@@ -45,9 +44,8 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
 
   const byId = useMemo(() => new Map(map.locations.map((l) => [l.id, l])), [map]);
   const blocks = map.buildings || [];
-  const city = (map as any).campus === 'coimbatore';
   setLayout((map as any).campus);
-  const KMAX = city ? 20 : 6;
+  const KMAX = 6;
 
   function toMap(cx: number, cy: number): XY {
     const r = svg.current!.getBoundingClientRect();
@@ -115,7 +113,7 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
   const fs = (n: number) => n / Math.sqrt(k); // labels shrink less than the map grows
   const cur = zone?.cur as number[] | undefined; const nxt = zone?.next as number[] | undefined;
   // names appear in tiers as you zoom in, so the map never turns into a wall of text
-  const tier = (l: (typeof map.locations)[0]) => (l.level || 0) > 0 ? 9 : l.kind === 'stairs' ? 4 : l.id === 'tr14' || l.kind === 'gate' || l.kind === 'sports' || l.kind === 'parking' || l.id === 'fountain' || l.id === 'helipad' ? 1
+  const tier = (l: (typeof map.locations)[0]) => (l.level || 0) > 0 ? 9 : l.kind === 'stairs' ? 4 : baseId(l.id) === 'tr14' || l.kind === 'gate' || l.kind === 'sports' || l.kind === 'parking' || baseId(l.id) === 'fountain' || baseId(l.id) === 'helipad' ? 1
     : !l.building ? 2 : l.kind === 'building' ? 0 : 3;
   const majors = map.locations.filter((l) => l.kind !== 'start' && l.enabled && (tier(l) === 1 || (tier(l) === 2 && k >= 1.5)));
 
@@ -135,8 +133,7 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
         </defs>
         <g transform={`translate(${view.x} ${view.y}) scale(${k})`}>
           <rect x={-2000} y={-2000} width={V + 4000} height={V + 4000} fill="#5f9446" />
-          {city ? <image href="/maps/cbe/base.webp" x={0} y={0} width={V} height={V} preserveAspectRatio="none" />
-            : <rect x={10} y={10} width={V - 20} height={V - 20} rx={30} fill="url(#bm-grass)" stroke="#d8d2c4" strokeWidth={8} />}
+          <rect x={10} y={10} width={V - 20} height={V - 20} rx={30} fill="url(#bm-grass)" stroke="#d8d2c4" strokeWidth={8} />
           {/* parking yards, plaza, grounds */}
           {LOTS.map((l: any) => <rect key={l.id} x={l.x0 * V} y={l.y0 * V} width={(l.x1 - l.x0) * V} height={(l.y1 - l.y0) * V} fill="#646a72" stroke="#e8e4da" strokeWidth={2} />)}
           {(FEATURES as any[]).map((f, i) => f.kind === 'plaza' ? <circle key={i} cx={f.x * V} cy={f.y * V} r={f.r * V} fill="#d6cdbb" />
@@ -153,9 +150,6 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
             <polyline points={r.pts.map((p: number[]) => `${p[0] * V},${p[1] * V}`).join(' ')} fill="none" stroke="#d9d3c4" strokeWidth={r.w * V + 6} strokeLinejoin="round" />
             <polyline points={r.pts.map((p: number[]) => `${p[0] * V},${p[1] * V}`).join(' ')} fill="none" stroke="#6b7079" strokeWidth={r.w * V} strokeLinejoin="round" />
           </g>)}
-          {/* locality names (Coimbatore) */}
-          {PLACES.map((p) => <text key={p.name} x={p.x * V} y={p.y * V} fontSize={(p.kind === 'area' ? 15 : 11) / Math.sqrt(k)} fontWeight={800} textAnchor="middle"
-            fill={p.kind === 'area' ? '#fff8e0' : '#e8f3ff'} stroke="rgba(15,20,30,0.75)" strokeWidth={3 / Math.sqrt(k)} paintOrder="stroke" style={{ letterSpacing: 1, textTransform: 'uppercase' }}>{p.name}</text>)}
           {/* buildings: sealed ones are dark, buildings under alarm flash red */}
           {blocks.map((b) => {
             const L = lockOf(b.id); const sealed = L.some((l) => l.l === null && l.sealed); const alarm = L.some((l) => !l.sealed);
@@ -183,7 +177,7 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
           {/* place names */}
           {majors.map((l) => (
             <g key={l.id}>
-              <circle cx={l.x * V} cy={l.y * V} r={5 / Math.sqrt(k)} fill={l.id === 'tr14' ? '#ffc23d' : '#fff'} stroke="#1b2430" strokeWidth={1.5 / Math.sqrt(k)} />
+              <circle cx={l.x * V} cy={l.y * V} r={5 / Math.sqrt(k)} fill={baseId(l.id) === 'tr14' ? '#ffc23d' : '#fff'} stroke="#1b2430" strokeWidth={1.5 / Math.sqrt(k)} />
               <text x={l.x * V} y={l.y * V - 10 / Math.sqrt(k)} className="bm-name" fontSize={fs(15)} textAnchor="middle">{(SHORT[l.id] || l.name).toUpperCase()}</text>
             </g>
           ))}
@@ -242,7 +236,6 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
           </g>
         ))}
       </svg>
-      {city && <small className="osm-credit">{OSM_CREDIT}</small>}
 
       <div className="bm-bottom">
         {marker && mB ? (
@@ -257,7 +250,7 @@ export default function BigMap({ map, me, yaw, squads, zone, zoneNextAt, red, dr
                 const fl = lockOf(mB.id).find((l) => l.l === f || l.l === null);
                 return <div key={f} className={`bm-floor ${fl ? (fl.sealed ? 'sealed' : 'alarm') : ''} ${f === level && bldg === mB.id ? 'here' : ''}`}>
                   <span className="fl-n">{f === 0 ? 'G' : f}</span>
-                  <span className="grow">{rooms.map((r) => (SHORT[r.id] || r.name).replace(' — Final Battleground', '')).join(' · ') || '—'}</span>
+                  <span className="grow">{rooms.map((r) => (SHORT[r.id] || r.name).replace(/ — .*$/, '')).join(' · ') || '—'}</span>
                   {canRun && rooms.filter((r) => onFloor(r)).slice(0, 1).map((r) => <button key={r.id} className="btn xs primary" onClick={() => onRun(r.id)}>Drive</button>)}
                 </div>;
               })}

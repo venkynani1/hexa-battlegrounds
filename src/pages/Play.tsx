@@ -19,9 +19,9 @@ import BottleShoot from '../components/BottleShoot';
 import MemoryCards from '../components/MemoryCards';
 import { Bomb, PatternLock, SignalLights } from '../components/ClueGames';
 import PlayingCards from '../components/PlayingCards';
-import { Approach, Cabin, flightTimes, Lounge } from '../components/Flight';
+import { Approach, Cabin, flightTimes, GateBeat, Lounge, preloadBoarding } from '../components/Flight';
 import { PhaseBanner } from '../components/Phase';
-import { Countdown, FeedList, HostOverlays, HpBar, Loading, SettingsSheet, Sheet, TimerBar, toast, ZoneChip } from '../components/ui';
+import { Countdown, FeedList, HostOverlays, HpBar, Loading, SettingsSheet, Sheet, TimerBar, toast, ZoneChip, clearToasts } from '../components/ui';
 
 type Tab = 'world' | 'mission' | 'squad' | 'comms';
 
@@ -59,6 +59,7 @@ export default function Play() {
     pollFastMs: API_MODE ? 7000 : 9000,
     enabled: !!token,
     deadlines: (s) => [s?.online?.fill?.deadline, s?.mission?.deadline, s?.battle?.deadline, s?.team?.travel_arrive_at, s?.team?.recovery_deadline,
+      s?.arena?.phase === 'boarding' ? s?.arena?.overlay?.boarding?.t1 || s?.arena?.overlay?.auto?.at : null,
       s?.arena?.shuttle_arrive_at, s?.arena?.roles_deadline, s?.arena?.zone_next_at, s?.mission?.relay?.fallback_at,
       s?.mission?.clue?.reveal_seconds ? new Date(new Date(s.mission.started_at).getTime() + s.mission.clue.reveal_seconds * 1000).toISOString() : null],
   });
@@ -164,15 +165,16 @@ export default function Play() {
       <PhotoshootLayer s={s} token={token} refresh={live.refresh} />
       {!inGame && (
         <main className="content">
-          {phase === 'lobby' && <Lobby s={s} token={token} refresh={live.refresh} />}
-          {phase === 'boarding' && <>{s.online && <OnlineSquad s={s} token={token} refresh={live.refresh} />}<PhotoCard s={s} token={token} refresh={live.refresh} /><Lounge s={s} /></>}
+          {phase === 'lobby' && (preloadBoarding(), <Lobby s={s} token={token} refresh={live.refresh} />)}
+          <ClearOnResults phase={phase} />
+          {phase === 'boarding' && <><GateBeat s={s} />{s.online && <OnlineSquad s={s} token={token} refresh={live.refresh} />}<PhotoCard s={s} token={token} refresh={live.refresh} /><Lounge s={s} /></>}
           {phase === 'shuttle' && <><Cabin s={s} /><Roles s={s} token={token} refresh={live.refresh} /></>}
           {phase === 'roles' && (s.arena.overlay?.flight ? <><Approach s={s} /><Roles s={s} token={token} refresh={live.refresh} /></> : <Roles s={s} token={token} refresh={live.refresh} />)}
           {(phase === 'results' || phase === 'ended') && <Results s={s} />}
         </main>
       )}
       {(s.online || inGame) && <SquadComms s={s} token={token} inGame={inGame} />}
-      {s.help && <PlayerHelp s={s} token={token} inGame={inGame} />}
+      {s.help && <PlayerHelp s={s} token={token} inGame={inGame || ['boarding', 'shuttle', 'roles'].includes(phase)} />}
       <SettingsSheet open={settings} onClose={() => setSettings(false)} />
     </div>
   );
@@ -197,7 +199,7 @@ function useGameEffects(s: any, map: MapData | null) {
       if (s.arena.phase === 'shuttle') sfx.shuttle();
       if (s.arena.phase === 'roles') { sfx.gate(); buzz([80, 60, 80]); }
       if (s.arena.phase === 'play') sfx.go();
-      if (s.arena.phase === 'finale') { sfx.reveal(); toast('FINALE — Training Room 14', 'warn'); }
+      if (s.arena.phase === 'finale') { sfx.reveal(); toast(`FINALE — ${opsOf(s.campus).final}`, 'warn'); }
     }
     const pm = p.arena.overlay?.match?.phase; const sm = s.arena.overlay?.match?.phase;
     if (sm !== undefined && pm !== undefined && sm !== pm && sm < 5) { sfx.reveal(); buzz([120, 60, 120]); toast(`▶ PHASE ${sm}: ${MATCH_PHASES[sm]?.name.toUpperCase()}`, 'warn'); }
@@ -224,7 +226,7 @@ function useGameEffects(s: any, map: MapData | null) {
       if (!before && !l.sealed) { sfx.siren(); buzz([200, 100, 200]); toast(`🚨 LOCKDOWN: ${l.n}${l.l !== null ? ` floor ${l.l === 0 ? 'G' : l.l}` : ''} seals soon`, 'bad'); }
       else if (before && !before.sealed && l.sealed) { sfx.slam(); toast(`🔒 ${l.n}${l.l !== null ? ` floor ${l.l === 0 ? 'G' : l.l}` : ''} sealed`, 'bad'); }
     }
-    if ((s.story?.length || 0) > (p.story?.length || 0) && s.story[0]?.title === 'Final lockdown') { sfx.slam(); toast('🔒 FINAL LOCKDOWN — only Hexavarsity is open', 'warn'); }
+    if ((s.story?.length || 0) > (p.story?.length || 0) && s.story[0]?.title === 'Final lockdown') { sfx.slam(); toast(`🔒 FINAL LOCKDOWN — only ${opsOf(s.campus).finalBuilding} is open`, 'warn'); }
     if (s.team.state === 'traveling' && p.team.state !== 'traveling') sfx.tap();
     if (p.team.state === 'traveling' && s.team.state === 'idle') sfx.gate();
     const newMsg = (s.comms?.messages?.length || 0) > (p.comms?.messages?.length || 0) && !s.comms.messages.at(-1)?.mine;
@@ -321,7 +323,7 @@ function Roles({ s, token, refresh }: { s: any; token: string; refresh: () => vo
         <div className="kind-tag">{inFlight ? 'On board · before the jump' : 'Over Hexaware · last call'}</div>
         <h2 style={{ fontSize: 28, marginTop: 6 }}>{s.me.role ? 'Your squad’s roles' : 'Pick your role'}</h2>
         <div className={`timer-big ${left <= 5 ? 'low' : ''}`} style={{ marginTop: 8 }}>{left}s</div>
-        <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>Talk it over — first tap wins. The captain jumps and steers the squad. Roles nobody picks are handed out when the plane is over Hexaware.</p>
+        <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>First tap wins. Unpicked roles are handed out over Hexaware.</p>
       </div>
       <div className="role-grid">
         {ROLE_ORDER.map((r) => {
@@ -372,7 +374,7 @@ function FinaleBanner({ s }: { s: any }) {
   if (s.campus === 'coimbatore') return <ArenaFiveBanner stage={s.arena.finale_stage || 'A'} name={st.name} text={st.text} />;
   return (
     <div className="panel warn">
-      <div className="kind-tag">Final battleground · Training Room 14</div>
+      <div className="kind-tag">Final battleground · {opsOf(s.campus).final}</div>
       <div className="row between"><h3 style={{ fontSize: 22 }}>Stage {s.arena.finale_stage}: {st.name}</h3></div>
       <div className="muted" style={{ fontSize: 13 }}>{st.text}</div>
     </div>
@@ -398,7 +400,7 @@ function MissionTab({ s, token, map, refresh, goMap, goComms }: { s: any; token:
         <Idle s={s} token={token} map={map} refresh={refresh} goMap={goMap} goComms={goComms} />
       )}
       {!s.mission && !s.battle && s.arena.phase === 'finale' && (
-        <div className="panel center"><div className="kind-tag">Standby</div><p>All squads are in Training Room 14. The next synchronized challenge starts when the host launches it.</p></div>
+        <div className="panel center"><div className="kind-tag">Standby</div><p>All squads are in {opsOf(s.campus).final}. The next synchronized challenge starts when the host launches it.</p></div>
       )}
       {!isCaptain && !s.mission && !s.battle && s.arena.phase === 'play' && (
         <div className="panel"><div className="panel-title">Your job</div><p style={{ margin: 0 }} className="muted">{ROLES[s.me.role as Role]?.blurb} Your clue appears here when a mission starts. Your captain picks where to go.</p></div>
@@ -686,7 +688,7 @@ function SquadTab({ s, token, map, refresh }: { s: any; token: string; map: MapD
 
       {market && (
         <div className="panel good">
-          <div className="panel-title">{loc!.tags.includes('market') ? 'Hexadine supply market' : 'Hexacafe intel market'}</div>
+          <div className="panel-title">{loc!.tags.includes('market') ? opsOf(s.campus).market : opsOf(s.campus).cafe}</div>
           <div className="list">
             {items.filter((it) => it.price > 0 && (loc!.tags.includes('market') || ['intel', 'stealth', 'airdrop'].includes(it.kind))).map((it) => (
               <div key={it.id} className="list-item">
@@ -838,30 +840,39 @@ function CommsTab({ s, token, refresh }: { s: any; token: string; refresh: () =>
 
 // ── Results ─────────────────────────────────────────────────────────────
 function Results({ s }: { s: any }) {
-  if (!s.results) {
+  const podium: any[] | null = s.podium || s.results || null;
+  if (!podium?.length) {
     return (
       <div className="panel center col" style={{ alignItems: 'center', padding: 30 }}>
-        <div className="kind-tag">🔒 Results locked</div>
+        <div className="kind-tag">🏁 Match over</div>
         <div className="mega" style={{ fontSize: 44 }}>Eyes on the big screen</div>
-        <p className="muted">The host will reveal the champion on the projector.</p>
+        <p className="muted">The champion and the runner-up are coming up.</p>
+        <MemoriesButton />
         <WelcomeNote />
       </div>
     );
   }
-  // only the winner is announced — no runner-up, no ranking
-  const win = s.results[0];
-  const mine = s.results.find((r: any) => r.number === s.team.number);
-  const champs = win && win.number === s.team.number;
+  // the top two are announced — nobody else gets a place
+  const [win, second] = podium;
+  const me = s.team.number;
+  const rank = win.number === me ? 1 : second?.number === me ? 2 : null;
+  const mine = s.mine || podium.find((r: any) => r.number === me);
+  const row = (r: any, place: 1 | 2) => (
+    <div className={`pod-row ${place === 1 ? 'gold' : 'silver'} ${r.number === me ? 'me' : ''}`} style={{ ['--sq' as any]: squadHex(r.number) }}>
+      <i aria-hidden>{place === 1 ? '🏆' : '🥈'}</i>
+      <div><small>{place === 1 ? 'Champion' : 'Runner-up'}</small><b>Squad {r.number}{r.number === me ? ' · you' : ''}</b><span>{r.name}</span></div>
+      <em>{Number(r.points ?? 0).toLocaleString('en-IN')}<small> pts</small></em>
+    </div>
+  );
   return (
-    <div className={`panel center win-card ${champs ? 'good' : ''}`}>
-      <Celebrate color={win ? squadHex(win.number) : undefined} />
-      <div className="kind-tag">{s.arena.name} · Winner</div>
-      <div className="win-trophy" aria-hidden>🏆</div>
-      <div className="mega gold" style={{ fontSize: 'clamp(34px, 10vw, 64px)' }}>Squad {win?.number}</div>
-      <div style={{ fontSize: 18 }}>{win?.name}</div>
-      {champs
-        ? <div className="mega" style={{ fontSize: 26, marginTop: 12, whiteSpace: 'normal' }}>You are the Champions of {opsOf(s.campus).short}!</div>
-        : <p className="muted" style={{ marginTop: 12 }}>GG! Your squad finished with {mine?.points ?? 0} points, {mine?.missions ?? 0} missions and {mine?.battles ?? 0} fights won.</p>}
+    <div className={`panel center win-card ${rank ? 'good' : ''}`}>
+      <Celebrate color={squadHex(win.number)} />
+      <div className="kind-tag">{s.arena.name} · Final result</div>
+      {rank === 1 && <div className="mega gold" style={{ fontSize: 'clamp(28px, 8vw, 48px)', whiteSpace: 'normal' }}>You are the Champions of {opsOf(s.campus).short}!</div>}
+      {rank === 2 && <div className="mega" style={{ fontSize: 'clamp(26px, 7vw, 42px)', whiteSpace: 'normal', color: '#dfe7f2' }}>🥈 Runners-up — so close!</div>}
+      <div className="pod-rows">{row(win, 1)}{second && row(second, 2)}</div>
+      <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>Ranked by total points, then finale points, challenges solved and fights won.</p>
+      {!rank && <p className="muted" style={{ marginTop: 12 }}>GG! Your squad finished with {mine?.points ?? 0} points, {mine?.missions ?? 0} missions and {mine?.battles ?? 0} fights won.</p>}
       <MemoriesButton />
       <WelcomeNote />
     </div>
@@ -870,7 +881,7 @@ function Results({ s }: { s: any }) {
 
 function MemoriesButton() {
   const hash = window.location.hash.includes('demo=') ? window.location.hash : '';
-  return <a className="btn gold big block mem-btn" href={`/memories${hash}`}>📸 Download memories</a>;
+  return <a className="btn gold big block mem-btn" href={`/memories${hash}`} data-testid="memories-btn">📸 Download my memories</a>;
 }
 
 /** the closing message on every phone once the match is over */
@@ -904,4 +915,10 @@ function ClueView({ c, role, left, backup }: { c: any; role: Role; left: number 
           {backup && <div className="panel good"><div className="panel-title">Backup codeword</div><div className="clue big mono">{backup}</div></div>}
     </>
   );
+}
+
+/** the results take the whole screen: alerts from the last minutes of play (lockdowns, seals) are cleared */
+function ClearOnResults({ phase }: { phase: string }) {
+  useEffect(() => { if (phase === 'results' || phase === 'ended') clearToasts(); }, [phase]);
+  return null;
 }

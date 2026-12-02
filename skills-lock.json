@@ -1,0 +1,101 @@
+{
+  "version": 2,
+  "skills": {
+    "audio-design": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/disciplines/audio-design/SKILL.md",
+      "computedHash": "7003d643b81eb827300c05e4d587f0d0a2b9933af571b02daf7135b12aca9fd9",
+      "installMode": "copy"
+    },
+    "camera-systems": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/disciplines/camera-systems/SKILL.md",
+      "computedHash": "c6d167a587db845057fff23c0d4df195940ca558a3aba36722a1763254329e13",
+      "installMode": "copy"
+    },
+    "fps-shooter": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/genres/fps-shooter/SKILL.md",
+      "computedHash": "b3e440060bbbeb1a3b0a6fc3b9db8e12acdeaaab99d436427ba1a9d93bc826e1",
+      "installMode": "copy"
+    },
+    "game-ai": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/disciplines/game-ai/SKILL.md",
+      "computedHash": "f8e19076e9f79447fc94b553c656d15e8461e21d896e7d22b53c45a18c6e6bc6",
+      "installMode": "copy"
+    },
+    "game-feel": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/disciplines/game-feel/SKILL.md",
+      "computedHash": "7b028b48ac7ed34951296f0d0265283f097dff0a6165441caae6135c9b9d7a2d",
+      "installMode": "copy"
+    },
+    "game-ui-ux": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/disciplines/game-ui-ux/SKILL.md",
+      "computedHash": "8c45b9607f5ce39f72171bee18b8ce6de73849e6e69dd96e6e4aa4975aded93f",
+      "installMode": "copy"
+    },
+    "input-systems": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/disciplines/input-systems/SKILL.md",
+      "computedHash": "c155987a41e88c82d0126dbf0959114cae1e0892695777aa58501f31fd363090",
+      "installMode": "copy"
+    },
+    "performance-optimization": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/disciplines/performance-optimization/SKILL.md",
+      "computedHash": "69735198fb3e40890fd3a23ba558bff42fb8d69187579048abc39f4a3f0e55de",
+      "installMode": "copy"
+    },
+    "physics-tuning": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/disciplines/physics-tuning/SKILL.md",
+      "computedHash": "f77d7a97e3d2acad3310ac23ad7cf1cbe1e6e189f41a8c2cfe88bce07dd0bd93",
+      "installMode": "copy"
+    },
+    "threejs-gltf-loading": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/web-engines/threejs-gltf-loading/SKILL.md",
+      "computedHash": "69f3baaec416969cf9b955ae7804b84e079a82c941c9bcb52cf235581e31bab6",
+      "installMode": "copy"
+    },
+    "threejs-materials-lighting": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/web-engines/threejs-materials-lighting/SKILL.md",
+      "computedHash": "c9e551ce59c90c4a788c5d848151f28539342b1e4df35e0921c2641dd6088221",
+      "installMode": "copy"
+    },
+    "threejs-scene-setup": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+      "sourceType": "github",
+      "skillPath": "skills/web-engines/threejs-scene-setup/SKILL.md",
+      "computedHash": "c7b3fa13b7ee1f4af3ebabe2e26104be24af993edd68d90bcb8d3b2d39875267",
+      "installMode": "copy"
+    }
+  }
+}

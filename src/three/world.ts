@@ -7,12 +7,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { animateAvatar, animatePlane, Avatar, disposeAvatar, makeAvatar, makeChute, makePlane } from './people';
+import { buildingAt, collect, collectInto, resetSolids, solidBox, solidDisc, solidEllipse, uncollected, moveBody, R_FOOT, R_BUGGY } from '../lib/collide';
 import { zoneNow } from '../lib/zone';
 import type { MapData, Building } from '../lib/game';
 import { squadHex } from '../lib/game';
 import { serverTime } from '../lib/time';
-import { BUILDINGS as LAYOUT_BUILDINGS, building as layoutBuilding, ROADS, LOTS, FEATURES, FLOOR_H, PLACES, OCC, WORLD_S, FINAL_ID, setLayout } from '../lib/layout';
-import { buildScenery } from './scenery';
+import { BUILDINGS as LAYOUT_BUILDINGS, building as layoutBuilding, ROADS, LOTS, FEATURES, FLOOR_H, WORLD_S, FINAL_ID, FINAL_BUILDING, CAMPUS, setLayout } from '../lib/layout';
+import { opsOf } from '../lib/campus';
 import { Baker, sharedMat } from './bake';
 import { Ambience } from '../lib/ambience';
 import { animateVehicle, makeVehicle, setVehicleDetail, Vehicle } from './vehicle';
@@ -21,14 +22,12 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { VFX, zoneWallMaterial } from './vfx';
-import { CityLayer, CITY_S } from './city';
-import { LANDMARKS as CBE_LANDMARKS } from '../../content/coimbatore.mjs';
 import { AdaptiveResolution, currentQuality, FpsOverlay, FrameMonitor, PRESETS, Preset, Quality, showFps } from './quality';
 
-export let S = 560; // world units across the map (Siruseri 1.6 km; the Coimbatore campus edition 6 km at 2100 — same metres per unit)
+export let S = 560; // world units across the map (1.6 km; the same for Siruseri and Coimbatore)
 const DROP_FROM = 140; const DROP_FALL_S = 9; const DROP_CUT_MS = 13000; // campus width in world units (a buggy is ~4.5 long)
 export { FLOOR_H };
-// ground height under a campus point (0 on Siruseri; the terrain on the Coimbatore city map)
+// ground height under a campus point (flat on both maps)
 let GROUND: (x: number, y: number) => number = () => 0;
 const W = (x: number, y: number, level = 0) => new THREE.Vector3((x - 0.5) * S, level * FLOOR_H + GROUND(x, y), (y - 0.5) * S);
 
@@ -57,7 +56,7 @@ export type WorldState = {
   locRadius?: number;
   highlight?: string | null;
   waypoint?: { x: number; y: number } | null;
-  route?: { x: number; y: number } | null;
+  route?: { x: number; y: number; path?: number[] } | null;
 };
 export type CameraMode = 'follow' | 'overview' | 'orbit';
 export type LiveMe = { x: number; y: number; moving: boolean; joy?: boolean; jx?: number; yaw?: number; level?: number; bldg?: string | null; vx?: number; vy?: number };
@@ -115,7 +114,9 @@ function labelSprite(text: string, color = '#ffffff', bg = 'rgba(10,16,28,0.72)'
     g.translate(x, y + 2); g.font = font; g.fillStyle = bg;
     const r = 14;
     g.beginPath(); g.moveTo(r, 0); g.arcTo(w, 0, w, 64, r); g.arcTo(w, 64, 0, 64, r); g.arcTo(0, 64, 0, 0, r); g.arcTo(0, 0, w, 0, r); g.fill();
-    g.fillStyle = color; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(text, w / 2, 34);
+    g.fillStyle = color; g.textBaseline = 'middle'; g.textAlign = 'center';
+    if (bg === 'rgba(0,0,0,0)') { g.lineWidth = 9; g.strokeStyle = 'rgba(8,12,20,0.9)'; g.lineJoin = 'round'; g.strokeText(text, w / 2, 34); } // floating numbers read on any background
+    g.fillText(text, w / 2, 34);
   });
   const tex = slot.page.tex.clone(); // shares the page's image source: one upload for every label
   tex.repeat.set(w / ATLAS_W, 64 / ATLAS_H);
@@ -367,6 +368,39 @@ const VCM = {
 // emissive tinted by vertex colour (screens, lift arrows, ceiling strips)
 VCM.glow.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor;'); };
 
+const ONE3: [number, number, number] = [1, 1, 1];
+/** every static part the scene builds is offered to the collision world (src/lib/collide.ts decides what is solid) */
+function collectGeo(geo: THREE.BufferGeometry, p: THREE.Vector3, rotY: number, sc: [number, number, number]) {
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const bb = geo.boundingBox!;
+  const ox = ((bb.min.x + bb.max.x) / 2) * sc[0]; const oz = ((bb.min.z + bb.max.z) / 2) * sc[2];
+  const c = Math.cos(rotY); const sn = Math.sin(rotY);
+  const round = geo.type === 'CylinderGeometry' || geo.type === 'IcosahedronGeometry' || geo.type === 'SphereGeometry' || geo.type === 'ConeGeometry';
+  collect(p.x + ox * c + oz * sn, p.y + ((bb.min.y + bb.max.y) / 2) * sc[1], p.z - ox * sn + oz * c,
+    (bb.max.x - bb.min.x) * sc[0], (bb.max.y - bb.min.y) * sc[1], (bb.max.z - bb.min.z) * sc[2], rotY, round);
+}
+
+// ── the drop ────────────────────────────────────────────────────────────────
+// Vertical speed over the fall (fraction of the fall time → speed, 1 = terminal velocity): a push out of the
+// door, terminal velocity, the canopy taking the weight, a steady glide under the wing and the flare.
+const FALL_KEYS: [number, number][] = [[0, 0.22], [0.12, 1], [0.42, 1], [0.5, 0.18], [0.93, 0.18], [1, 0.04]];
+const FALL_AREA = FALL_KEYS.slice(1).reduce((a, k, i) => a + ((FALL_KEYS[i][1] + k[1]) / 2) * (k[0] - FALL_KEYS[i][0]), 0);
+/** height the plane drops squads from (world units) */
+export const DROP_H = 150;
+const FREE_END = 0.42; const OPEN_END = 0.5; const FLARE_AT = 0.93;
+/** f = 0..1 of the fall time → h: height left (1..0, never rising), v: vertical speed (1 = terminal) */
+function fallAt(f: number): { h: number; v: number } {
+  let a = 0;
+  for (let i = 0; i < FALL_KEYS.length - 1; i++) {
+    const [f0, v0] = FALL_KEYS[i]; const [f1, v1] = FALL_KEYS[i + 1];
+    if (f <= f1) { const v = v0 + (v1 - v0) * ((f - f0) / (f1 - f0)); return { h: Math.max(0, 1 - (a + ((v0 + v) / 2) * (f - f0)) / FALL_AREA), v }; }
+    a += ((v0 + v1) / 2) * (f1 - f0);
+  }
+  return { h: 0, v: 0 };
+}
+const foot0 = (d: WorldSquad) => !!d.foot && !d.chute;
+const backOut = (x: number) => { const c = 1.9; const u = Math.min(1, Math.max(0, x)) - 1; return 1 + (c + 1) * u * u * u + c * u * u; };
+
 /** Collects static geometry per material and merges it: thousands of props, a few draw calls. */
 class Batch {
   private m = new Map<THREE.Material, THREE.BufferGeometry[]>();
@@ -376,6 +410,7 @@ class Batch {
     this.mtx.compose(p, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY), new THREE.Vector3(...(scale || [1, 1, 1])));
     const g = geo.index ? geo.clone() : geo.clone();
     g.applyMatrix4(this.mtx);
+    collectGeo(geo, p, rotY, scale || ONE3);
     const list = this.m.get(mat) || [];
     list.push(g); this.m.set(mat, list);
   }
@@ -400,7 +435,7 @@ class Batch {
   }
 }
 
-type SquadObj = { car: THREE.Group; veh: Vehicle; avatar: Avatar; chute: THREE.Group; parked: Vehicle | null; hpBar: THREE.Sprite; hpKey: string; aimRing: THREE.Mesh;
+type SquadObj = { aimDir?: number; aimT?: number; stuck?: number; landT?: number; bank?: number; tiltV?: number; ringK?: number; car: THREE.Group; veh: Vehicle; avatar: Avatar; chute: THREE.Group; parked: Vehicle | null; hpBar: THREE.Sprite; hpKey: string; aimRing: THREE.Mesh;
   ring: THREE.Mesh; label: THREE.Sprite; target: THREE.Vector3; heading: number; turn: number; data: WorldSquad; sig: string; y: number;
   wasChute?: boolean; wasDown?: boolean; wasFree?: boolean; spd?: number };
 type Bldg = {
@@ -441,6 +476,7 @@ export class WorldScene {
   private camPos = new THREE.Vector3(0, 260, 220);
   private focus = new THREE.Vector3();
   private locs = new Map<string, MapData['locations'][number]>();
+  private mapData: MapData | null = null;
   private ro: ResizeObserver;
   private onPick?: (id: string) => void;
   private reduced: boolean;
@@ -468,6 +504,10 @@ export class WorldScene {
   private waypoint!: THREE.Group;
   private routeLine!: THREE.Mesh;
   private routeTo: THREE.Vector3 | null = null;
+  private routePts: THREE.Vector3[] | null = null;
+  private routeSegs: THREE.Mesh[] = [];
+  private floaters: { sp: THREE.Sprite; t0: number; s: THREE.Vector3 }[] = [];
+  private tmpV = new THREE.Vector3();
   private trees: { p: THREE.Vector3; s: number; palm: boolean }[] = [];
   private treeMeshes: THREE.InstancedMesh[] = [];
   private treeHidden = '';
@@ -497,13 +537,11 @@ export class WorldScene {
   private lastShotKey = '';
   shotLabel = '';
   private amb: Ambience;
-  /** Operation Coimbatore: the streamed city instead of the Siruseri campus */
-  private city: CityLayer | null = null;
   private finalId = 'tr14';
-  private scenery: { dispose(): void; update?(cam: THREE.Vector3): void } | null = null;
   private ambAt = 0;
 
   constructor(private canvas: HTMLCanvasElement, map: MapData, opts: { onPick?: (id: string) => void; mode?: CameraMode; onEvent?: (kind: string, p?: THREE.Vector3) => void } = {}) {
+    this.mapData = map;
     this.onPick = opts.onPick;
     this.mode = opts.mode || 'follow';
     this.reduced = document.documentElement.classList.contains('reduced-motion');
@@ -526,7 +564,7 @@ export class WorldScene {
     this.scene.fog = new THREE.Fog(haze, 380, this.preset.fogFar);
 
     setLayout((map as any).campus); S = WORLD_S;
-    this.buildSky((map as any).campus === 'coimbatore');
+    this.buildSky();
     // soft reflections so car paint, glass and steel pick up light like the real things
     // outdoor reflections: glass and car paint mirror this campus sky (blue above, warm sun, green-grey ground)
     this.scene.environment = skyEnvironment(this.renderer); this.scene.environmentIntensity = 0.5;
@@ -541,11 +579,10 @@ export class WorldScene {
     this.scene.add(this.sun, this.sun.target);
 
     for (const l of map.locations) this.locs.set(l.id, l);
-    const isCity = false; // the 56 km city layer (city.ts) is retired: Coimbatore is a campus map now
     this.finalId = FINAL_ID();
     const ft = (FEATURES as any[]).find((f) => f.kind === 'fountain');
     this.amb = new Ambience({ fountain: ft ? (() => { const c = W(ft.x, ft.y); return { x: c.x, y: 2, z: c.z }; })() : null, lowEnd: this.quality === 'low' });
-    if (isCity) this.buildCityWorld(map); else this.buildWorld(map);
+    this.buildWorld(map);
     this.buildZone();
 
     this.highlightRing = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
@@ -624,6 +661,8 @@ export class WorldScene {
 
   private buildWorld(map: MapData) {
     const batch = new Batch();
+    // everything built from here on is offered to the collision world (walls, street furniture, cars, trees)
+    resetSolids(); collectInto('ground');
     const M = {
       road: new THREE.MeshStandardMaterial({ map: noiseTex('#3b3f45', ['#44484f', '#34373c', '#4b4f56'], 4000, [40, 40], 256, 2), roughness: 0.95 }),
       walk: new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (g) => { g.fillStyle = '#c8c1b2'; g.fillRect(0, 0, 128, 128); g.strokeStyle = 'rgba(80,70,60,0.25)'; g.lineWidth = 2; for (let i = 0; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke(); } }, [60, 60]), roughness: 0.9 }),
@@ -808,9 +847,10 @@ export class WorldScene {
       m4.compose(new THREE.Vector3(c.p.x, 0.12, c.p.z), q, one); carBody.setMatrixAt(i, m4); carCab.setMatrixAt(i, m4);
       wOff.forEach(([wx, wz], k) => { const off = new THREE.Vector3(wx, 0.34, wz).applyQuaternion(q); m4.compose(off.add(c.p), q, one); carWheel.setMatrixAt(i * 4 + k, m4); });
       carBody.setColorAt(i, col.setHex(c.c));
+      solidBox(c.p.x, c.p.z, 1.9, 4.4, c.a);
     });
     carBody.count = carCab.count = cars.length; carWheel.count = cars.length * 4;
-    carBody.castShadow = true; carBody.receiveShadow = true;
+    carBody.castShadow = this.quality === 'high'; carBody.receiveShadow = true;
     this.scene.add(carBody, carCab, carWheel);
 
     // ── open-ground features ──
@@ -826,7 +866,7 @@ export class WorldScene {
           else { batch.add(P.cyl, M.concrete, [p.x, 0.5, p.z], 0, [2.4, 1, 2.4]); batch.add(P.cyl, M.hedge, [p.x, 1.2, p.z], 0, [2, 0.6, 2]); }
         }
         // flag poles
-        for (let i = 0; i < 3; i++) { batch.add(P.cyl6, M.metal, [c.x - 6 + i * 6, 6, c.z + f.r * S * 0.85], 0, [0.2, 12, 0.2]); }
+        for (let i = 0; i < 3; i++) { batch.add(P.cyl6, M.metal, [c.x - 6 + i * 6, 4, c.z + f.r * S * 0.85], 0, [0.16, 8, 0.16]); batch.add(P.box, [M.livery, M.white, M.livery][i] || M.white, [c.x - 6 + i * 6 + 1.1, 7.1, c.z + f.r * S * 0.85], 0, [2.2, 1.4, 0.05]); }
       } else if (f.kind === 'fountain') {
         const c = W(f.x, f.y); const r = f.r * S;
         batch.add(P.cyl, M.concrete, [c.x, 0.5, c.z], 0, [r * 2, 1, r * 2]);
@@ -847,7 +887,8 @@ export class WorldScene {
         this.water = pts; this.scene.add(pts);
       } else if (f.kind === 'steps') {
         const c = W(f.x, f.y);
-        for (let k = 0; k < 5; k++) batch.add(P.box, M.concrete, [c.x, (k + 1) * 0.15, c.z + (2 - k) * 1.4], 0, [f.w * S, (k + 1) * 0.3, 1.4]);
+        // steps are walked up, not a wall
+        uncollected(() => { for (let k = 0; k < 5; k++) batch.add(P.box, M.concrete, [c.x, (k + 1) * 0.15, c.z + (2 - k) * 1.4], 0, [f.w * S, (k + 1) * 0.3, 1.4]); });
       } else if (f.kind === 'cricket') {
         const c = W(f.x, f.y);
         batch.add(P.disc, M.turf, [c.x, 0.07, c.z], 0, [f.rx * S, 1, f.ry * S]);
@@ -892,6 +933,7 @@ export class WorldScene {
         const c = W(f.x, f.y);
         batch.add(P.disc, M.concrete, [c.x, 0.06, c.z], 0, [f.rx * S + 1.5, 1, f.ry * S + 1.5]);
         batch.add(P.disc, M.water, [c.x, 0.14, c.z], 0, [f.rx * S, 1, f.ry * S]);
+        solidEllipse(c.x, c.z, f.rx * S, f.ry * S);
         for (let i = 0; i < 14; i++) batch.add(P.disc, M.hedge, [c.x + (rnd() - 0.5) * f.rx * S * 1.4, 0.18, c.z + (rnd() - 0.5) * f.ry * S * 1.4], 0, [1.1, 1, 1.1]);
       } else if (f.kind === 'tower') {
         const c = W(f.x, f.y);
@@ -908,7 +950,8 @@ export class WorldScene {
       const off = new THREE.Vector3(horiz ? 7 : 0, 0, horiz ? 0 : 7);
       for (const sgn of [-1, 1]) batch.add(P.box, M.concrete, c.clone().addScaledVector(off, sgn).setY(3.5), 0, [1.8, 7, 1.8]);
       batch.add(P.box, new THREE.MeshStandardMaterial({ color: 0x1d4f91, roughness: 0.5 }), [c.x, 7.4, c.z], 0, horiz ? [16, 1.4, 1.4] : [1.4, 1.4, 16]);
-      batch.add(P.box, M.red, [c.x, 1.2, c.z], 0, horiz ? [10, 0.22, 0.22] : [0.22, 0.22, 10]);
+      // the boom is raised: the gate is open to squads on foot and in buggies
+      uncollected(() => batch.add(P.box, M.red, c.clone().addScaledVector(off, -0.78).setY(5.6), 0, [0.22, 9, 0.22]));
       batch.add(P.box, M.white, c.clone().addScaledVector(off, 1.6).setY(1.5), 0, [3, 3, 3]);
       const sign = labelSprite(l.name.replace(/\s*\(.*\)$/, '').toUpperCase(), '#ffffff', 'rgba(29,79,145,0.85)', 1.5);
       sign.position.set(c.x, 9.6, c.z); this.scene.add(sign);
@@ -924,11 +967,9 @@ export class WorldScene {
     const segD = (x: number, y: number, q: number[]) => { const dx = q[2] - q[0]; const dy = q[3] - q[1]; const l2 = dx * dx + dy * dy || 1; const u = Math.max(0, Math.min(1, ((x - q[0]) * dx + (y - q[1]) * dy) / l2)); return Math.hypot(x - q[0] - dx * u, y - q[1] - dy * u); };
     const inRect = (x: number, y: number, r: { x0: number; y0: number; x1: number; y1: number }, pad: number) => x > r.x0 - pad && x < r.x1 + pad && y > r.y0 - pad && y < r.y1 + pad;
     const kS = 560 / S; // normalised paddings below were tuned for Siruseri's 560-unit map
-    const occ = OCC ? Uint8Array.from(atob(OCC), (ch) => ch.charCodeAt(0)) : null;
-    const occHit = (x: number, y: number) => !!occ && occ[Math.min(255, Math.max(0, Math.floor(y * 256))) * 256 + Math.min(255, Math.max(0, Math.floor(x * 256)))] === 1;
     const inPoly = (x: number, y: number, pts: number[][]) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i]; const [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
     const waters = (FEATURES as any[]).filter((f) => f.kind === 'water' && f.pts);
-    const blocked = (x: number, y: number) => occHit(x, y) || waters.some((f) => inPoly(x, y, f.pts)) || blds.some((b) => inRect(x, y, b, 0.012 * kS)) || LOTS.some((l: any) => inRect(x, y, l, 0.006 * kS))
+    const blocked = (x: number, y: number) => waters.some((f) => inPoly(x, y, f.pts)) || blds.some((b) => inRect(x, y, b, 0.012 * kS)) || LOTS.some((l: any) => inRect(x, y, l, 0.006 * kS))
       || roadSegs.some((q) => segD(x, y, q) < q[4] / 2 + 0.01 * kS) || map.locations.some((l) => (l.level || 0) === 0 && Math.hypot(l.x - x, l.y - y) < 0.022 * kS)
       || (FEATURES as any[]).some((f) => (f.r ? Math.hypot(f.x - x, f.y - y) < f.r + 0.012 : f.rx ? Math.hypot((f.x - x) / (f.rx + 0.01), (f.y - y) / (f.ry + 0.01)) < 1 : f.x0 !== undefined ? inRect(x, y, f, 0.01) : f.w ? Math.abs(f.x - x) < f.w / 2 + 0.01 && Math.abs(f.y - y) < f.d / 2 + 0.01 : false));
     const spots: { x: number; y: number; palm: boolean }[] = [];
@@ -972,16 +1013,16 @@ export class WorldScene {
       if (s.palm) {
         m4.makeScale(sc, sc, sc).setPosition(p.x, 3.5 * sc, p.z); palmT.setMatrixAt(np, m4);
         m4.makeScale(sc, sc, sc).setPosition(p.x, 7.2 * sc, p.z); palmC.setMatrixAt(np, m4);
-        this.trees.push({ p: p.clone(), s: sc, palm: true }); np++;
+        this.trees.push({ p: p.clone(), s: sc, palm: true }); np++; solidDisc(p.x, p.z, 0.3 * sc);
       } else {
         m4.makeScale(sc, sc, sc).setPosition(p.x, 1.2 * sc, p.z); trunks.setMatrixAt(nt, m4);
         m4.makeScale(sc * 1.1, sc * 1.25, sc * 1.1).setPosition(p.x, 3.4 * sc, p.z); crowns.setMatrixAt(nt, m4);
         crowns.setColorAt(nt, col.setHSL(0.26 + rnd() * 0.08, 0.5, 0.26 + rnd() * 0.12));
-        this.trees.push({ p: p.clone(), s: sc, palm: false }); nt++;
+        this.trees.push({ p: p.clone(), s: sc, palm: false }); nt++; solidDisc(p.x, p.z, 0.38 * sc);
       }
     }
     trunks.count = crowns.count = nt; palmT.count = palmC.count = np;
-    for (const t of [trunks, crowns, palmT, palmC]) { t.castShadow = true; this.scene.add(t); }
+    for (const t of [trunks, crowns, palmT, palmC]) { t.castShadow = this.quality === 'high'; this.scene.add(t); }
     this.treeMeshes = [trunks, crowns, palmT, palmC];
 
     // landscaping: clipped shrubs under the trees and along the lots, with a few flowering beds — one draw call
@@ -1008,8 +1049,10 @@ export class WorldScene {
       this.scene.add(shrubs);
     }
 
-    batch.flush(this.scene);
-    if (S !== 560) this.scenery = buildScenery(this.scene, { S, quality: this.quality, places: PLACES, W: (x, y) => W(x, y), avoidRects: [...blds, ...(LOTS as any[])], avoidPts: map.locations.filter((l) => (l.level || 0) === 0) });
+    // shadow pass budget (performance review): street props and parked cars cast shadows on High only; buildings,
+    // squads and vehicles still do on Balanced
+    batch.flush(this.scene, this.quality === 'high');
+    collectInto(null);
 
     this.buildPlaces(map);
     // Training Room 14 beacon (hidden when you are inside Hexavarsity)
@@ -1091,7 +1134,8 @@ export class WorldScene {
     // landscaping: a clipped hedge along the facades (gap at the door) and shrubs at the corners
     const hedge = (x0: number, x1: number, z: number) => { if (x1 - x0 > 1) bk.add('trim', box, 0x55a044, [(x0 + x1) / 2, 0.55, z], [0, 0, 0], [x1 - x0, 1.1, 1.2]); };
     hedge(c.x - w / 2 + 1, door.x - cw / 2 - 3, fz + 1.2); hedge(door.x + cw / 2 + 3, c.x + w / 2 - 1, fz + 1.2);
-    hedge(c.x - w / 2 + 1, c.x + w / 2 - 1, c.z - d / 2 - 1.2);
+    if (b.door_n) { hedge(c.x - w / 2 + 1, door.x - cw / 2 - 3, c.z - d / 2 - 1.2); hedge(door.x + cw / 2 + 3, c.x + w / 2 - 1, c.z - d / 2 - 1.2); }
+    else hedge(c.x - w / 2 + 1, c.x + w / 2 - 1, c.z - d / 2 - 1.2);
     let sd = (b.id.length * 7919) % 233;
     const r2 = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (let k = 0; k < 3; k++) {
@@ -1113,6 +1157,15 @@ export class WorldScene {
     }
     const gl = new THREE.Mesh(new THREE.BoxGeometry(Math.min(8, w * 0.25), 3, 0.2), M.doorGlass);
     gl.position.set(door.x, 1.5, c.z + d / 2 + 0.12); add(gl);
+    if (b.door_n) {
+      // the second entrance, on the north face: glass doors under a canopy on two columns (walk-through: not collected)
+      const gn = gl.clone(); gn.position.set(door.x, 1.5, c.z - d / 2 - 0.12); add(gn);
+      const nz = c.z - d / 2; const ck = new Baker();
+      ck.add('metal', box, 0x2b3440, [door.x, 3.6, nz - 1.9], [0, 0, 0], [cw, 0.35, 4.2]);
+      ck.add('metal', box, 0xdfe5ea, [door.x, 3.82, nz - 1.9], [0, 0, 0], [cw - 0.4, 0.08, 3.8]);
+      for (const sx of [-1, 1]) ck.add('metal', cyl, 0x59606a, [door.x + sx * (cw / 2 - 0.6), 1.8, nz - 3.6], [0, 0, 0], [0.32, 3.6, 0.32]);
+      for (const [k, g] of Object.entries(ck.build(false))) { const m = new THREE.Mesh(g, k === 'metal' ? M.vcMetal : M.vcTrim); m.castShadow = true; add(m); }
+    }
     const sign = labelSprite(b.name.toUpperCase(), '#ffffff', 'rgba(20,40,70,0.78)', 2.2);
     sign.position.set(c.x, h + 4.6, c.z); add(sign);
     // lockdown: rotating red beacons on the roof and a steel shutter shell
@@ -1156,7 +1209,7 @@ export class WorldScene {
       fill.userData = { id: l.id, ring, level, bldg: level > 0 ? l.building : null };
       this.pads.push(fill);
       this.scene.add(ring, fill);
-      const name = l.kind === 'stairs' ? '🛗 LIFT' : SHORT_LABEL[l.id] || l.name.replace(/\s*\(.*\)$/, '').replace(' — Final Battleground', '');
+      const name = l.kind === 'stairs' ? '🛗 LIFT' : SHORT_LABEL[l.id] || l.name.replace(/\s*\(.*\)$/, '').replace(/ — .*$/, '');
       const sp = labelSprite(name, l.id === this.finalId ? '#ffd56b' : l.kind === 'stairs' ? '#5dff9e' : '#ffffff', 'rgba(10,16,28,0.7)', 0.7, true);
       sp.position.set(c.x, c.y + 4.2, c.z);
       this.labels.push({ sprite: sp, pos: sp.position.clone(), id: l.id, level, bldg: level > 0 ? l.building : null, inB: !!l.building });
@@ -1164,29 +1217,11 @@ export class WorldScene {
     }
   }
 
-  /** Operation Coimbatore: terrain, water, roads, streamed city tiles, landmarks, traffic + the places and Tower D beacon */
-  private buildCityWorld(map: MapData) {
-    const flat = map.locations.map((l) => [l.x, l.y]);
-    this.city = new CityLayer(this.scene, { quality: this.quality === 'low' ? 'low' : this.quality === 'balanced' ? 'medium' : 'high', landmarks: CBE_LANDMARKS as any, flat });
-    const city = this.city;
-    GROUND = (x, y) => city.height(x, y);
-    this.scene.fog = new THREE.Fog(0xcfe3f2, 500, this.preset.fogFar * 4);
-    this.camera.far = 9000; this.camera.updateProjectionMatrix();
-    this.buildPlaces(map);
-    const tr = this.locs.get(this.finalId);
-    if (tr) {
-      const c = W(tr.x, tr.y);
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 260, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xffc23d, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-      beam.position.set(c.x, 130, c.z);
-      this.beacon = beam; this.scene.add(beam);
-    }
-  }
-
   private buildInterior(B: Bldg) {
     const b = B.b; const g = new THREE.Group();
     const w = (b.x1 - b.x0) * S; const d = (b.y1 - b.y0) * S;
     const c = W((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
-    const slabM = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (gg) => { gg.fillStyle = '#d6d2c8'; gg.fillRect(0, 0, 128, 128); gg.strokeStyle = 'rgba(0,0,0,0.13)'; gg.lineWidth = 2; for (let i = 0; i <= 128; i += 64) { gg.beginPath(); gg.moveTo(i, 0); gg.lineTo(i, 128); gg.stroke(); gg.beginPath(); gg.moveTo(0, i); gg.lineTo(128, i); gg.stroke(); } }, [Math.round(w / 6), Math.round(d / 6)]), roughness: 0.55 });
+    const slabM = new THREE.MeshStandardMaterial({ map: canvasTex(128, 128, (gg) => { gg.fillStyle = '#b9b4aa'; gg.fillRect(0, 0, 128, 128); gg.strokeStyle = 'rgba(0,0,0,0.13)'; gg.lineWidth = 2; for (let i = 0; i <= 128; i += 64) { gg.beginPath(); gg.moveTo(i, 0); gg.lineTo(i, 128); gg.stroke(); gg.beginPath(); gg.moveTo(0, i); gg.lineTo(128, i); gg.stroke(); } }, [Math.round(w / 6), Math.round(d / 6)]), roughness: 0.55 });
     const edgeM = new THREE.MeshStandardMaterial({ color: 0x8a939e, roughness: 0.7 });
     const pillarM = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 0.8 });
     const glassM = new THREE.MeshStandardMaterial({ color: 0x9ed4f5, transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false });
@@ -1196,8 +1231,9 @@ export class WorldScene {
     const box = new THREE.BoxGeometry(1, 1, 1);
     for (let f = 0; f < b.floors; f++) {
       const fg = new THREE.Group(); const y = f * FLOOR_H;
+      collectInto({ bldg: b.id, level: f, y });
       const bt = new Batch();
-      bt.add(box, slabM, [c.x, y + 0.15, c.z], 0, [w - 0.4, 0.3, d - 0.4]);
+      bt.add(box, slabM, [c.x, y - 0.15, c.z], 0, [w - 0.4, 0.3, d - 0.4]); // top of the slab = the floor the squad stands on
       // a clean edge band and a waist-high glass rail all round (you can see out, nothing blocks the view)
       for (const [px, pz, pw, pd] of [[0, -d / 2 + 0.3, w - 0.6, 0.2], [0, d / 2 - 0.3, w - 0.6, 0.2], [-w / 2 + 0.3, 0, 0.2, d - 0.6], [w / 2 - 0.3, 0, 0.2, d - 0.6]] as const) {
         bt.add(box, edgeM, [c.x + px, y + 0.4, c.z + pz], 0, [pw, 0.5, pd + 0.05]);
@@ -1211,7 +1247,7 @@ export class WorldScene {
         bt.add(box, pillarM, [px, y + 1.6, pz], 0, [0.8, 2.6, 0.8]);
       }
       // a few low cover walls (waist high) between the pillars
-      let seed = (b.id.length * 31 + f * 7) % 97;
+      let seed = (b.id.replace(/^cbt_/, '').length * 31 + f * 7) % 97; // same furniture on both campuses
       const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
       for (let k = 0; k < Math.min(4, Math.round((w * d) / 360)); k++) {
         const px = c.x - w / 2 + 3 + rnd() * (w - 6); const pz = c.z - d / 2 + 3 + rnd() * (d - 6);
@@ -1257,6 +1293,22 @@ export class WorldScene {
       }
       // the lift: a glass cab in a steel frame — back panel, side glass, floor and lit roof, a call panel with
       // up/down arrows beside the doors and the floor number over them
+      // the finale floor is dressed for the occasion: a low stage, two banners and a lit sign with the room's name
+      const fin = this.locs.get(this.finalId);
+      if (fin && fin.building === b.id && (fin.level || 0) === f) {
+        const stageM = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.5, metalness: 0.3 });
+        const goldM = new THREE.MeshStandardMaterial({ color: 0xffc23d, emissive: 0xffa800, emissiveIntensity: 0.6, roughness: 0.4 });
+        const bannerM = new THREE.MeshStandardMaterial({ color: 0x1d4f91, emissive: 0x0b2a55, emissiveIntensity: 0.5, roughness: 0.8, side: THREE.DoubleSide });
+        const sw = Math.min(18, w * 0.6); const nz = c.z - d / 2 + 5;
+        bt.add(box, stageM, [c.x, y + 0.2, nz], 0, [sw, 0.4, 5]);                       // knee-high: walked over, not a wall
+        bt.add(box, goldM, [c.x, y + 0.42, nz + 2.45], 0, [sw, 0.05, 0.1]);
+        for (const sx of [-1, 1]) {
+          bt.add(box, bannerM, [c.x + sx * (w / 2 - 3), y + 2.4, c.z - d / 2 + 0.7], 0, [2.2, 4.2, 0.12]);
+          bt.add(box, goldM, [c.x + sx * (w / 2 - 3), y + 0.45, c.z - d / 2 + 0.7], 0, [2.2, 0.1, 0.14]);
+        }
+        const sg = labelSprite(fin.name.replace(/\s*\(.*\)$/, '').toUpperCase(), '#ffd56b', 'rgba(20,12,0,0.88)', 0.95);
+        sg.position.set(c.x, y + 3.5, c.z - d / 2 + 1.2); fg.add(sg);
+      }
       if (b.floors > 1) {
         const lx = st.x; const lz = st.z;
         for (const [ox, oz] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]] as const) fk.add('metal', box, 0x8d97a2, [lx + ox, y + FLOOR_H / 2, lz + oz], [0, 0, 0], [0.16, FLOOR_H, 0.16]);
@@ -1279,6 +1331,7 @@ export class WorldScene {
       g.add(fg);
       B.floors.push(fg);
     }
+    collectInto(null);
     this.scene.add(g);
     B.interior = g;
   }
@@ -1359,7 +1412,7 @@ export class WorldScene {
     for (const p of this.pads) p.scale.setScalar(r * S); // the pick area; the box itself keeps its size
   }
   setMode(m: CameraMode) { this.mode = m; }
-  setZoom(z: number) { this.zoom = Math.max(0.45, Math.min(this.city ? 9 : S > 560 ? 5 : 2.4, z)); }
+  setZoom(z: number) { this.zoom = Math.max(0.45, Math.min(2.4, z)); }
 
   private makeSquad(d: WorldSquad): SquadObj {
     const hex = squadHex(d.number);
@@ -1370,7 +1423,7 @@ export class WorldScene {
     const chute = makeChute(hex); chute.position.y = 1.4; chute.visible = false;
     car.add(veh, avatar, chute);
     const color = d.me ? 0x2ee6ff : d.ally ? 0x5dff9e : 0xff4d5e;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(3, 3.5, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 1.95, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.3;
     car.add(ring);
     const aimRing = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.6, 4), new THREE.MeshBasicMaterial({ color: 0xff2238, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
@@ -1401,17 +1454,42 @@ export class WorldScene {
     m.map?.dispose(); m.map = new THREE.CanvasTexture(c); m.map.colorSpace = THREE.SRGBColorSpace; m.needsUpdate = true;
   }
 
-  /** a shot between two squads (by key or squad number); everyone sees the tracer */
-  shot(from: string | number, to: string | number, hit: boolean) {
-    const find = (k: string | number) => [...this.squads.values()].find((o) => o.data.key === k || o.data.number === Number(k));
-    const A = find(from); const B = find(to);
+  private findSquad(k: string | number) { return [...this.squads.values()].find((o) => o.data.key === k || o.data.number === Number(k)); }
+  private muzzle(A: SquadObj) { const a = A.car.position.clone(); a.y += A.data.foot ? 1.55 : 1.8; a.x -= Math.sin(A.heading) * 0.9; a.z -= Math.cos(A.heading) * 0.9; return a; }
+  /**
+   * The trigger is pulled: the shooter turns to the target and shoulders the rifle, the muzzle flashes and the tracer
+   * flies. Shown at once on the shooter's own phone (before the server has ruled on hit or miss).
+   */
+  fire(from: string | number, to: string | number, weapon = 'pistol') {
+    const A = this.findSquad(from); const B = this.findSquad(to);
     if (!A || !B || !A.car.visible) return;
-    const a = A.car.position.clone(); a.y += A.data.foot ? 1.5 : 1.8;
     const b = B.car.position.clone(); b.y += B.data.foot ? 1.2 : 1.3;
-    if (!hit) b.add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 1.5, (Math.random() - 0.5) * 3));
-    this.vfx.shot(a, b, hit);
-    if (!A.data.me) this.amb.at('shot', a);
+    A.aimDir = Math.atan2(-(b.x - A.car.position.x), -(b.z - A.car.position.z)); A.aimT = performance.now();
+    this.vfx.fire(this.muzzle(A), b, weapon);
+    if (!A.data.me) this.amb.at('shot', A.car.position, weapon); else this.kick(weapon.includes('sniper') ? 0.16 : weapon.includes('shotgun') ? 0.14 : 0.06);
     if (A.data.foot) { A.avatar.userData.aimAt = performance.now(); A.avatar.userData.firedAt = performance.now(); }
+  }
+  /** the server's ruling arrives: sparks, a flinch and the damage number on a hit — dust beside the target on a miss */
+  impact(to: string | number, hit: boolean, o: { dmg?: number; crit?: boolean; ko?: boolean } = {}) {
+    const B = this.findSquad(to); if (!B || !B.car.visible) return;
+    const b = B.car.position.clone(); b.y += B.data.foot ? 1.2 : 1.3;
+    if (!hit) b.add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 1.2 - 0.6, (Math.random() - 0.5) * 3));
+    this.vfx.impact(b, hit, !!o.crit);
+    if (!hit) return;
+    // feedback tiers: being hit is medium (large when knocked down); landing a crit or a knock-down on someone is felt too
+    if (B.data.me) this.kick(o.ko ? 0.8 : o.crit ? 0.5 : 0.35);
+    else if (o.ko) this.kick(0.25);
+    B.tiltV = Math.min(6, (B.tiltV ?? 0) + (this.reduced ? 0 : 5.5)); // flinch (bounded: rapid fire never folds the body)
+    if (o.dmg && this.mode === 'follow' && !B.data.me) {
+      const big = o.crit || o.ko ? 2.5 : 1.9;
+      const sp = labelSprite(o.ko ? 'KNOCKED' : `-${o.dmg}`, o.crit || o.ko ? '#ffd23d' : '#ffffff', 'rgba(0,0,0,0)', big, true);
+      sp.position.copy(b).add(new THREE.Vector3((Math.random() < 0.5 ? -1 : 1) * (0.7 + Math.random() * 0.4), 2.2, (Math.random() - 0.5) * 0.6));
+      this.scene.add(sp); this.floaters.push({ sp, t0: performance.now(), s: sp.scale.clone() });
+    }
+  }
+  /** a shot between two other squads, already ruled on by the server (everyone sees the tracer and the result) */
+  shot(from: string | number, to: string | number, hit: boolean, o: { w?: string; dmg?: number; crit?: boolean; ko?: boolean } = {}) {
+    this.fire(from, to, o.w); this.impact(to, hit, o);
   }
 
   /** the safe zone: the blue wall closes in smoothly while it shrinks (Free Fire style); white circle = next zone */
@@ -1534,6 +1612,8 @@ export class WorldScene {
     if (st.waypoint) { const p = W(st.waypoint.x, st.waypoint.y); this.waypoint.position.set(p.x, 0, p.z); this.waypoint.visible = true; }
     else this.waypoint.visible = false;
     this.routeTo = st.route ? W(st.route.x, st.route.y) : null;
+    const rp = st.route?.path;
+    this.routePts = rp && rp.length >= 4 ? Array.from({ length: rp.length / 2 }, (_, i) => W(rp[2 * i], rp[2 * i + 1])) : this.routeTo ? [this.routeTo] : null;
     if (st.focus) this.focus.copy(W(st.focus.x, st.focus.y));
     this.hlId = st.highlight || null;
     const hl = st.highlight ? this.locs.get(st.highlight) : null;
@@ -1591,6 +1671,16 @@ export class WorldScene {
   }
 
   // ── graphics quality: presets, post-processing, adaptive resolution (visual only) ──
+  /** how high the own squad is while it falls, in metres (null on the ground) */
+  altitude(): number | null {
+    const o = [...this.squads.values()].find((x) => x.data.me);
+    return o && o.data.chute ? Math.max(0, o.car.position.y) * (1600 / 560) : null;
+  }
+  /** 'free' while the own squad is in free fall, 'canopy' under the wing, else null */
+  dropPhase(): 'free' | 'canopy' | null {
+    const o = [...this.squads.values()].find((x) => x.data.me);
+    return o && o.data.chute ? (o.wasFree ? 'free' : 'canopy') : null;
+  }
   private baseDpr() { return Math.min(window.devicePixelRatio || 1, this.preset.maxDpr); }
   private setRenderScale(sc: number) {
     this.renderer.setPixelRatio(this.baseDpr() * sc);
@@ -1619,7 +1709,7 @@ export class WorldScene {
     this.quality = q; this.preset = PRESETS[q]; this.lowEnd = q === 'low';
     this.adaptive.scale = 1; this.monitor.reset();
     this.renderer.setPixelRatio(this.baseDpr());
-    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.far = this.preset.fogFar * (this.city ? 4 : S > 560 ? 1.8 : 1);
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.far = this.preset.fogFar;
     this.renderer.shadowMap.enabled = this.preset.shadows;
     this.sun.castShadow = this.preset.shadows;
     if (this.preset.shadows) {
@@ -1637,6 +1727,8 @@ export class WorldScene {
     else if (!want && this.fpsOverlay) { this.fpsOverlay.dispose(); this.fpsOverlay = null; }
   }
   /** camera shake impulse (landing, taking a hit); none with reduced motion */
+  private shakeT = 0;
+  /** add trauma (0..1): hits add, they never reset; small ≈ 0.15, medium ≈ 0.4, large ≈ 0.8 */
   kick(amount: number) { if (!this.reduced) this.shake = Math.min(1, this.shake + amount); }
   /** for perf tooling */
   stats() { return { quality: this.quality, scale: this.adaptive.scale, fps: this.monitor.fps, p95: this.monitor.pct(0.95), calls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles }; }
@@ -1714,7 +1806,6 @@ export class WorldScene {
     const meObj = [...this.squads.values()].find((o) => o.data.me);
     if (live && meObj) { meObj.target.copy(W(live.x, live.y, live.level ?? meObj.data.level ?? 0)); meObj.data.moving = live.moving; }
     this.myLevel = live?.level ?? meObj?.data.level ?? 0;
-    if (this.city) this.city.update(this.camTarget, this.camera.position.y - this.camTarget.y, t);
     this.myBldg = live?.bldg ?? meObj?.data.bldg ?? null;
 
     for (const o of this.squads.values()) {
@@ -1726,17 +1817,30 @@ export class WorldScene {
       }
       // parachuting: drop from the plane's altitude to the ground by the landing time
       // falling: free fall covers most of the height fast, then the canopy opens and the last part is slow (like Free Fire)
-      let freefall = false;
+      let freefall = false; let fallF = -1; let fallV = 0;
       if (d.chute && d.landAt && d.jumpAt && d.landAt > d.jumpAt) {
-        const f = Math.max(0, Math.min(1, (now - d.jumpAt) / (d.landAt - d.jumpAt)));
-        const g = f < 0.45 ? 0.72 * (f / 0.45) : 0.72 + 0.28 * ((f - 0.45) / 0.55);
-        o.target.y += 160 * (1 - g);
-        freefall = f < 0.45;
-      } else if (d.chute && d.landAt) o.target.y += Math.min(150, Math.max(0, (d.landAt - now) / 1000) * 11);
+        fallF = Math.max(0, Math.min(1, (now - d.jumpAt) / (d.landAt - d.jumpAt)));
+        const fa = fallAt(fallF); fallV = fa.v;
+        o.target.y += DROP_H * fa.h;
+        freefall = fallF < FREE_END;
+      } else if (d.chute && d.landAt) { o.target.y += Math.min(DROP_H, Math.max(0, (d.landAt - now) / 1000) * 5); fallF = 0.7; fallV = 0.18; }
       if (d.hidden) { o.car.visible = false; if (o.parked) o.parked.visible = false; continue; }
       const before = o.car.position.clone();
       // own squad follows the prediction exactly; others glide with a short smoothing
-      o.car.position.lerp(o.target, d.me && live ? 1 : Math.min(1, dt * 7));
+      if (d.me && live) o.car.position.copy(o.target);
+      else {
+        const nxt = before.clone().lerp(o.target, Math.min(1, dt * 7));
+        const gap = Math.hypot(o.target.x - before.x, o.target.z - before.z);
+        // rivals glide between position reports — and, like everyone, never through a wall, a tree or a parked car.
+        // A big gap is a respawn / lift ride; a squad held up by an obstacle for a moment is put right.
+        if (!d.chute && !d.down && gap < 16 && (o.stuck ?? 0) < 1.1) {
+          const m = moveBody(this.mapData, [before.x / S + 0.5, before.z / S + 0.5], [nxt.x / S + 0.5, nxt.z / S + 0.5], { r: d.foot ? R_FOOT : R_BUGGY, level: d.level || 0, bldg: d.bldg, vehicle: !d.foot });
+          nxt.x = (m.x - 0.5) * S; nxt.z = (m.y - 0.5) * S;
+          const made = Math.hypot(nxt.x - before.x, nxt.z - before.z);
+          o.stuck = gap > 2.5 && made < gap * dt * 2 ? (o.stuck ?? 0) + dt : 0;
+        } else o.stuck = 0;
+        o.car.position.copy(nxt);
+      }
       const step = o.car.position.clone().sub(before); step.y = 0;
       const spd = step.length() / Math.max(dt, 0.001);
       o.spd = (o.spd ?? 0) + (spd - (o.spd ?? 0)) * Math.min(1, dt * 4);
@@ -1746,33 +1850,74 @@ export class WorldScene {
         let dh = hd - o.heading; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
         o.heading += dh * Math.min(1, dt * 8); turn = dh / Math.max(dt, 0.016);
       }
+      // shooting: face the target (and keep facing it while strafing) for a moment after each shot
+      if (o.aimDir !== undefined && performance.now() - (o.aimT || 0) < 900 && foot0(d)) {
+        let dh = o.aimDir - o.heading; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
+        o.heading += dh * Math.min(1, dt * 18) - (step.lengthSq() > 0.0004 ? 0 : 0); turn = 0;
+      }
       o.car.rotation.y = o.heading;
-      const foot = !!d.foot || !!d.chute;
+      // nobody drives indoors: a squad that is inside a building is on foot, its buggy waits at the entrance
+      const indoor = !d.foot && !d.chute && (d.level || 0) === 0 ? buildingAt(this.mapData, o.car.position.x / S + 0.5, o.car.position.z / S + 0.5) : null;
+      const foot = !!d.foot || !!d.chute || !!indoor;
       // one-shot effects on state changes the server already made
-      if (o.wasChute && !d.chute && o.avatar.visible) { this.vfx.landing(o.car.position); if (d.me) this.kick(0.5); }
-      if (d.me && d.hp != null) { if (this.myHp != null && d.hp < this.myHp) this.kick(Math.min(0.6, (this.myHp - d.hp) / 40)); this.myHp = d.hp; }
+      if (o.wasChute && !d.chute) { o.landT = performance.now(); if (o.avatar.visible || foot) { this.vfx.landing(o.car.position); if (d.me) this.kick(0.45); } }
+      // zone and red-zone damage shake the picture a little (shots add their own)
+      if (d.me && d.hp != null) { if (this.myHp != null && d.hp < this.myHp) this.kick(Math.min(0.25, (this.myHp - d.hp) / 80)); this.myHp = d.hp; }
       if (o.wasDown !== undefined && o.wasDown !== !!d.down) this.vfx.pulse(o.car.position.clone().setY(o.car.position.y + 1), d.down ? 0xff4d5e : 0x2ee6ff);
       if (o.wasChute && !d.chute && o.avatar.visible) this.onEvent?.('landed', o.car.position.clone());
       if (o.wasFree && d.chute && !freefall) { // the canopy just opened
         this.onEvent?.('chuteOpen', o.car.position.clone());
-        if (d.me) { this.kick(0.25); this.chuteAt = performance.now(); }
+        if (!this.reduced) this.vfx.canopy(o.car.position.clone().setY(o.car.position.y + 6));
+        if (d.me) { this.kick(0.3); this.chuteAt = performance.now(); }
       }
       if (d.me && d.chute && freefall && !o.wasFree) this.jumpAt = performance.now();
       o.wasFree = !!d.chute && freefall;
       o.wasChute = !!d.chute; o.wasDown = !!d.down;
       o.veh.visible = !foot;
       o.avatar.visible = foot && !(d.me && this.fpv);
-      // free fall: body flat, arms out, no canopy; then the canopy pops open and the body hangs upright
-      const openK = d.chute && !freefall ? Math.min(1, (o.chute.userData.k ?? 0) + dt * 2.5) : 0;
-      o.chute.userData.k = openK;
-      o.chute.visible = !!d.chute && !freefall;
-      o.chute.scale.set(0.3 + 0.7 * openK, 0.3 + 0.7 * openK, 0.3 + 0.7 * openK);
-      const tilt = freefall ? -Math.PI / 2 * 0.85 : 0;
-      o.avatar.rotation.x += (tilt - o.avatar.rotation.x) * Math.min(1, dt * 6);
-      o.avatar.position.y = freefall ? 0.9 : 0;
+      // ── the drop: free fall (belly to earth, tracking with the stick), the canopy inflating, the glide, the flare ──
+      const sinceLand = o.landT ? (performance.now() - o.landT) / 1000 : 99;
+      const under = !!d.chute && !freefall;                       // hanging under the wing
+      const flare = under && fallF >= FLARE_AT;
+      const ch = o.chute; const cu = ch.userData as { wing: THREE.Mesh; lines: THREE.LineSegments; slider: THREE.Mesh; k?: number };
+      const openK = under ? Math.min(1, (cu.k ?? 0) + dt / 1.1) : 0; // 1.1 s from line stretch to a full wing
+      cu.k = openK;
+      const bankWant = d.chute ? THREE.MathUtils.clamp(-turn * (freefall ? 0.22 : 0.4), -0.55, 0.55) : 0;
+      o.bank = (o.bank ?? 0) + (bankWant - (o.bank ?? 0)) * Math.min(1, dt * 3);
+      const sway = this.reduced || !under ? 0 : Math.sin(t * 1.25 + d.number) * 0.045;
+      if (under) {
+        ch.visible = true; ch.position.set(0, 1.62, 0);
+        // snivel → inflation: the wing spreads from the middle out (with a little overshoot), the slider comes down the lines
+        const spread = 0.1 + 0.9 * backOut(openK); const fill = 0.25 + 0.75 * Math.min(1, openK * 1.6);
+        const breathe = this.reduced ? 0 : Math.sin(t * 5.2 + d.number) * 0.012 * openK;
+        cu.wing.scale.set(spread + breathe, 1, fill); cu.lines.scale.set(spread + breathe, 1, fill);
+        cu.slider.position.y = 4.9 - 3.6 * Math.min(1, openK * 1.25); cu.slider.scale.setScalar(0.6 + 0.4 * spread);
+        ch.scale.set(1, 0.55 + 0.45 * Math.min(1, openK * 3), 1);
+        ch.rotation.set(flare ? 0.14 * Math.min(1, (fallF - FLARE_AT) / 0.03) : -0.06, 0, (o.bank ?? 0) + sway);
+        (cu.wing.material as THREE.MeshStandardMaterial).opacity = 1; (cu.wing.material as THREE.MeshStandardMaterial).transparent = false;
+      } else if (sinceLand < 1.6 && !d.chute) {
+        // touchdown: the wing loses its air and falls behind the jumper
+        const u = sinceLand / 1.6; ch.visible = true;
+        ch.rotation.set(0.14 - u * 1.5, 0, 0); ch.scale.set(1 - u * 0.2, 1 - u * 0.6, 1); ch.position.set(0, 1.62 - u * 1.3, -u * 1.2); // it drops ahead of the jumper, in view
+        const wm = cu.wing.material as THREE.MeshStandardMaterial; wm.transparent = true; wm.opacity = 1 - Math.max(0, u - 0.55) / 0.45;
+        (cu.lines.material as THREE.LineBasicMaterial).opacity = 0.8 * (1 - u);
+      } else { ch.visible = false; (cu.lines.material as THREE.LineBasicMaterial).opacity = 0.8; }
+      // body attitude: flat and stable in free fall (head a little down when tracking, banking into turns, a tumble
+      // out of the door); the opening swings the legs through like a pendulum before the jumper hangs still
+      const sinceJump = d.jumpAt ? (now - d.jumpAt) / 1000 : 9;
+      let tiltWant = 0;
+      if (freefall) tiltWant = -1.34 - Math.min(0.22, spd / 45) + (sinceJump < 1.3 && !this.reduced ? (1.3 - sinceJump) * 0.9 * Math.cos(sinceJump * 5) : 0);
+      else if (flare) tiltWant = 0.12;
+      if (freefall) { o.avatar.rotation.x += (tiltWant - o.avatar.rotation.x) * Math.min(1, dt * 5); o.tiltV = 0; }
+      else { o.tiltV = (o.tiltV ?? 0) + ((tiltWant - o.avatar.rotation.x) * 26 - (o.tiltV ?? 0) * 3.6) * dt; o.avatar.rotation.x += (o.tiltV ?? 0) * dt; if (!d.chute && sinceLand > 0.4) o.tiltV = (o.tiltV ?? 0) * (1 - Math.min(1, dt * 9)); }
+      o.avatar.rotation.z = d.chute ? (freefall ? (o.bank ?? 0) * 1.5 + (sinceJump < 1.3 && !this.reduced ? Math.sin(sinceJump * 6) * (1.3 - sinceJump) * 0.35 : 0) : (o.bank ?? 0) * 0.7 + sway * 1.4) : 0;
+      o.avatar.position.y += ((freefall ? 0.9 : 0) - o.avatar.position.y) * Math.min(1, dt * 6);
+      // the ring marks the spot on the ground right under a falling squad (where it would land now)
+      if (d.chute) { o.ring.position.y = 0.35 - o.car.position.y; o.ringK = 1 + o.car.position.y / 45; } else { o.ring.position.y = 0.3; o.ringK = 1; }
+      if (d.me && d.chute && freefall && !this.reduced) this.vfx.wind(o.car.position, 55 * fallV, fallV);
       if (foot) {
         const aimAge = performance.now() - (o.avatar.userData.aimAt || 0);
-        animateAvatar(o.avatar, dt, { speed: d.chute ? 0 : spd / 1.15, fall: freefall, chute: !!d.chute && !freefall, aiming: aimAge < 900, down: !!d.down, reduced: this.reduced });
+        animateAvatar(o.avatar, dt, { speed: d.chute ? 0 : spd / 1.15, fall: freefall, chute: under, flare, landing: !d.chute && sinceLand < 0.85, aiming: aimAge < 900, down: !!d.down, reduced: this.reduced });
       }
       if (!foot) animateVehicle(o.veh, t, dt, this.reduced ? 0 : spd, this.reduced ? 0 : turn, !!d.down);
       // level of detail: far buggies drop their small parts (cabin, cage, lamps, plate)
@@ -1780,9 +1925,10 @@ export class WorldScene {
       setVehicleDetail(o.veh, camD < (this.mode === 'follow' ? 110 : 260));
       if (o.parked) setVehicleDetail(o.parked, camD < 110);
       // the buggy waits where it was parked (or in its parking bay) while the captain walks
-      if (d.foot && d.buggy && !d.chute) {
+      const parkAt = d.foot && d.buggy && !d.chute ? d.buggy : indoor ? [indoor.door[0], indoor.y1 + 0.017] : null;
+      if (parkAt) {
         if (!o.parked) { o.parked = makeVehicle({ color: squadHex(d.number), number: d.number }); this.scene.add(o.parked); }
-        const bp = W(d.buggy[0], d.buggy[1], 0);
+        const bp = W(parkAt[0], parkAt[1], 0);
         o.parked.position.set(bp.x, 0, bp.z);
         o.parked.visible = this.mode !== 'follow' || this.myLevel === 0;
         o.parked.scale.setScalar(this.mode === 'follow' ? 1 : 2);
@@ -1794,7 +1940,7 @@ export class WorldScene {
       o.aimRing.visible = this.targetKey === d.key;
       if (o.aimRing.visible) { o.aimRing.rotation.set(0, t * 2, Math.PI / 4); o.aimRing.position.y = foot ? 2.4 : 3; }
       o.label.position.y = foot ? 3.1 : 5; o.hpBar.position.y = foot ? 2.6 : 3.9;
-      if (d.me && !this.reduced) o.ring.scale.setScalar(1 + Math.sin(t * 3) * 0.05);
+      o.ring.scale.setScalar((o.ringK ?? 1) * (d.me && !this.reduced ? 1 + Math.sin(t * 3) * 0.05 : 1));
       // squads on another floor of the building you are in are hidden; inside, outdoor squads are hidden
       const inMine = this.myLevel > 0;
       o.car.visible = d.me || (!inMine && (d.level || 0) === 0) || (inMine && d.bldg === this.myBldg && (d.level || 0) === this.myLevel) || this.mode !== 'follow';
@@ -1807,17 +1953,37 @@ export class WorldScene {
       }
     }
     if (live) live.yaw = this.yaw;
-    if (this.routeTo && meObj && this.myLevel === 0) {
-      const a = meObj.car.position; const b = this.routeTo;
-      const len = Math.hypot(b.x - a.x, b.z - a.z);
-      this.routeLine.visible = len > 1;
-      this.routeLine.scale.set(0.8, len, 1);
-      this.routeLine.position.set((a.x + b.x) / 2, 0.42, (a.z + b.z) / 2);
-      this.routeLine.rotation.set(-Math.PI / 2, 0, Math.atan2(b.x - a.x, b.z - a.z) + Math.PI);
-    } else this.routeLine.visible = false;
+    {
+      // the route on the ground: from where the squad is, along the remaining legs (round the buildings, to the door)
+      const pts = this.routePts; let legs: [THREE.Vector3, THREE.Vector3][] = [];
+      if (pts && meObj && this.myLevel === 0) {
+        const me = meObj.car.position; let next = 0;
+        if (pts.length > 1) {
+          let bd = Infinity;
+          for (let i = 0; i < pts.length - 1; i++) {
+            const a = pts[i]; const b = pts[i + 1]; const dx = b.x - a.x; const dz = b.z - a.z; const l2 = dx * dx + dz * dz || 1;
+            const u = Math.max(0, Math.min(1, ((me.x - a.x) * dx + (me.z - a.z) * dz) / l2));
+            const d = Math.hypot(me.x - (a.x + dx * u), me.z - (a.z + dz * u));
+            if (d < bd - 0.01) { bd = d; next = i + 1; }
+          }
+        }
+        let from = me;
+        for (let i = next; i < pts.length; i++) { legs.push([from, pts[i]]); from = pts[i]; }
+      }
+      while (this.routeSegs.length < legs.length) { const m = this.routeLine.clone(); this.scene.add(m); this.routeSegs.push(m); }
+      this.routeLine.visible = false;
+      this.routeSegs.forEach((m, i) => {
+        const leg = legs[i]; if (!leg) { m.visible = false; return; }
+        const [a, b] = leg; const len = Math.hypot(b.x - a.x, b.z - a.z);
+        m.visible = len > 1;
+        m.scale.set(0.8, len, 1);
+        m.position.set((a.x + b.x) / 2, 0.42, (a.z + b.z) / 2);
+        m.rotation.set(-Math.PI / 2, 0, Math.atan2(b.x - a.x, b.z - a.z) + Math.PI);
+      });
+    }
     if (this.waypoint.visible && !this.reduced) this.waypoint.getObjectByName('ring')!.scale.setScalar(1 + Math.sin(t * 4) * 0.15);
 
-    if (this.beacon) this.beacon.visible = !(this.mode === 'follow' && this.myBldg === 'hexavarsity');
+    if (this.beacon) this.beacon.visible = !(this.mode === 'follow' && this.myBldg === FINAL_BUILDING());
     // loot bobs and spins; only what is on your floor shows inside buildings; never right in front of the lens
     for (const m of this.loot.values()) {
       const lvl = m.userData.level || 0;
@@ -1886,8 +2052,14 @@ export class WorldScene {
       this.plane.rotation.y = Math.atan2(-(Bp.x - A.x), -(Bp.z - A.z));
       if (!this.reduced) animatePlane(this.plane, t);
     } else if (this.plane) this.plane.visible = false;
-    // gun tracers fade in a blink
+    // gun tracers fade in a blink; damage numbers float up and fade
     this.vfx.update(dt);
+    for (let i = this.floaters.length - 1; i >= 0; i--) {
+      const fl = this.floaters[i]; const u = (performance.now() - fl.t0) / 850;
+      if (u >= 1) { this.scene.remove(fl.sp); fl.sp.material.map?.dispose(); fl.sp.material.dispose(); this.floaters.splice(i, 1); continue; }
+      fl.sp.position.y += dt * 1.6; fl.sp.material.opacity = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
+      const pop = backOut(Math.min(1, u / 0.14)); fl.sp.scale.set(fl.s.x * pop, fl.s.y * pop, 1); // pops in
+    }
     if (!this.reduced) this.zoneTime.value = t;
     if (this.zoneData?.shrink_until && now - this.zoneT > 120) { this.zoneT = now; this.drawZone(); }
 
@@ -1935,21 +2107,23 @@ export class WorldScene {
       const f = meObj.car.position; const fwd = new THREE.Vector3(Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       const inFree = !!meObj.wasFree;
       if (inFree) {
-        // free fall: the camera dives with you — tight behind the shoulders, looking steeply down at the ground
+        // free fall: the camera falls with you, behind and above the shoulders, looking forward and down — the
+        // diver in the lower half of the picture, the whole campus and the horizon spread out ahead
         const sinceJump = (performance.now() - this.jumpAt) / 1000;
-        const settle = Math.min(1, sinceJump / 1.4); // first moments: tumble out of the plane, then lock on
-        const back = 9 + 6 * (1 - settle); const up = 7 + 8 * (1 - settle);
-        this.camPos.lerp(f.clone().addScaledVector(fwd, -back).add(new THREE.Vector3(0, up, 0)), Math.min(1, k * 4));
-        // aim below the diver so they sit in the upper third with the campus rushing up beneath
-        this.camTarget.lerp(f.clone().addScaledVector(fwd, 8).add(new THREE.Vector3(0, -14, 0)), Math.min(1, k * 4));
-        this.fovKick += ((this.reduced ? 0 : 8) - this.fovKick) * Math.min(1, dt * 2); // speed feel
+        const settle = Math.min(1, sinceJump / 1.6); // out of the door: wide at first (the plane pulls away), then locked on
+        const back = 6.2 + 10 * (1 - settle); const up = 3.8 + 7 * (1 - settle);
+        this.camPos.lerp(f.clone().addScaledVector(fwd, -back).add(new THREE.Vector3(0, up, 0)), Math.min(1, k * 5));
+        this.camTarget.lerp(f.clone().addScaledVector(fwd, 18).add(new THREE.Vector3(0, -7.5, 0)), Math.min(1, k * 5));
+        this.fovKick += ((this.reduced ? 0 : 10) - this.fovKick) * Math.min(1, dt * 2); // speed feel
       } else {
-        // canopy open: pull back and up (a quick jolt as the lines take the weight), look at the landing spot
+        // under the wing: far enough back to see the canopy, the jumper and the ground ahead; the opening jolts the
+        // picture; near the ground the camera comes down behind the jumper for the landing
         const sinceOpen = (performance.now() - this.chuteAt) / 1000;
-        const jolt = this.reduced || sinceOpen > 1.2 ? 0 : Math.sin(Math.min(1, sinceOpen / 1.2) * Math.PI) * 4;
-        this.camPos.lerp(f.clone().addScaledVector(fwd, -18).add(new THREE.Vector3(0, 12 + jolt, 0)), Math.min(1, k * 2.5));
-        this.camTarget.lerp(f.clone().addScaledVector(fwd, 14).add(new THREE.Vector3(0, -22, 0)), Math.min(1, k * 2.5));
-        this.fovKick += (0 - this.fovKick) * Math.min(1, dt * 1.5);
+        const jolt = this.reduced || sinceOpen > 1.3 ? 0 : Math.sin(Math.min(1, sinceOpen / 1.3) * Math.PI) * 3.2;
+        const low = THREE.MathUtils.clamp(1 - f.y / 22, 0, 1);
+        this.camPos.lerp(f.clone().addScaledVector(fwd, -(17 - 8 * low)).add(new THREE.Vector3(0, 5.6 - 3.3 * low + jolt, 0)), Math.min(1, k * 3));
+        this.camTarget.lerp(f.clone().addScaledVector(fwd, 14).add(new THREE.Vector3(0, -2.6 + 4.2 * low, 0)), Math.min(1, k * 3));
+        this.fovKick += ((this.reduced ? 0 : 4) - this.fovKick) * Math.min(1, dt * 1.5);
       }
     } else if (this.mode === 'follow') {
       this.boardAt = 0; this.fovKick += (0 - this.fovKick) * Math.min(1, dt * 2);
@@ -2024,9 +2198,15 @@ export class WorldScene {
     const onMyFloor = (lvl: number, bldg: string | null) => (this.myLevel === 0 ? lvl === 0 : lvl === this.myLevel && bldg === this.myBldg);
     const ranked = ref ? this.labels.filter((lb) => onMyFloor(lb.level, lb.bldg)).map((lb) => ({ lb, d: Math.hypot(lb.pos.x - ref.x, lb.pos.z - ref.z) })).sort((a, b) => a.d - b.d) : [];
     const named = new Set(ranked.filter((r) => r.d > 8 && r.d < 90).slice(0, 4).map((r) => r.lb.id));
+    // declutter: a place name that would sit on a squad's tag on screen steps aside (the squad matters more)
+    const cw2 = this.canvas.clientWidth || 1; const ch2 = this.canvas.clientHeight || 1; const tp = this.tmpV;
+    const toScreen = (o: THREE.Object3D) => { o.getWorldPosition(tp); tp.project(this.camera); return tp.z < 1 ? [(tp.x + 1) / 2 * cw2, (1 - tp.y) / 2 * ch2] : null; };
+    const tags = [...this.squads.values()].filter((o) => o.car.visible && o.label.visible).map((o) => toScreen(o.label)).filter(Boolean) as number[][];
+    const crowded = (sp: THREE.Sprite) => { const q = toScreen(sp); return !!q && tags.some((t) => Math.abs(t[0] - q[0]) < 80 && Math.abs(t[1] - q[1]) < 28); };
     for (const lb of this.labels) {
       const m = lb.sprite.material as THREE.SpriteMaterial;
-      const want = !ref ? (lb.level === 0 && !lb.inB && !lb.id.endsWith('_stairs') ? 0.9 : 0) : named.has(lb.id) && !meObj?.data.hidden && !meObj?.data.chute ? 1 : 0; // no place tags while on board or in the air // big map: buildings carry their own sign, so only outdoor places get a tag
+      const want0 = !ref ? (lb.level === 0 && !lb.inB && !lb.id.endsWith('_stairs') ? 0.9 : 0) : named.has(lb.id) && !meObj?.data.hidden && !meObj?.data.chute ? 1 : 0; // no place tags while on board or in the air // big map: buildings carry their own sign, so only outdoor places get a tag
+      const want = want0 > 0 && tags.length && crowded(lb.sprite) ? 0 : want0;
       m.opacity += (want - m.opacity) * Math.min(1, dt * 6);
       lb.sprite.visible = m.opacity > 0.03;
     }
@@ -2051,11 +2231,18 @@ export class WorldScene {
       }
     }
     let shook = false;
-    if (this.shake > 0.01) {
-      const a = this.shake * this.shake * 0.35; shook = true;
-      this.camera.position.x += (Math.random() - 0.5) * a; this.camera.position.y += (Math.random() - 0.5) * a;
-      this.shake = Math.max(0, this.shake - dt * 2.2);
-    }
+    // trauma shake (game-feel skill): shake = trauma², smooth summed sines on the camera only (never the bodies),
+    // with a touch of roll; decays in real time. Free fall adds a steady low buffet of wind.
+    const buffet = this.mode === 'follow' && meObj?.data.chute && meObj.wasFree && !this.reduced ? 0.28 : 0;
+    const tr = Math.max(this.shake, buffet);
+    if (tr > 0.01) {
+      const a = tr * tr; shook = true; this.shakeT += dt * 30;
+      const r = new THREE.Vector3(); this.camera.getWorldDirection(r); const right = new THREE.Vector3(-r.z, 0, r.x).normalize();
+      this.camera.position.addScaledVector(right, 0.32 * a * Math.sin(this.shakeT * 1.7));
+      this.camera.position.y += 0.22 * a * Math.sin(this.shakeT * 2.3 + 1.3);
+      this.camera.rotateZ(0.022 * a * Math.sin(this.shakeT * 1.1 + 0.7));
+      this.shake = Math.max(0, this.shake - dt * 1.3);
+    } else this.shake = 0;
     // sound: listener on the camera, beds by situation, the nearest engines
     if (nowMs - this.ambAt > 66) {
       this.ambAt = nowMs;
@@ -2116,7 +2303,7 @@ export class WorldScene {
       const side = new THREE.Vector3(fwd.z, 0, -fwd.x); const ang = 1.1 - Math.min(1, age / 9) * 0.8;
       pos = pp.clone().addScaledVector(fwd, -Math.cos(ang) * 70).addScaledVector(side, Math.sin(ang) * 70).add(new THREE.Vector3(0, 14, 0));
       look = pp.clone().addScaledVector(fwd, 20).setY(pp.y - 30);
-      this.shotLabel = inPlane ? (this.city ? '✈ Drop plane over Coimbatore' : '✈ Drop plane over Hexaware Siruseri') : '✈ The drop plane heads out';
+      this.shotLabel = inPlane ? `✈ Drop plane over ${opsOf(CAMPUS).place}` : '✈ The drop plane heads out';
     } else if (sh.kind === 'drop' && this.squads.get(sh.key!)) {
       const o = this.squads.get(sh.key!)!; const f = o.car.position;
       const a = sh.t0 / 997 + age * 0.12;
@@ -2181,7 +2368,7 @@ export class WorldScene {
         if (p.distanceTo(b) > 40) return;
         const u = Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / l2));
         const dd = p.distanceTo(a.clone().addScaledVector(ab, u));
-        if (dd < 3.4 * t.s || p.distanceTo(b) < 4) hide.push(i);
+        if (dd < 3.4 * t.s || p.distanceTo(b) < 4 || p.distanceTo(a) < 4 + 2 * t.s) hide.push(i);
       });
     }
     const key = hide.join(',');
@@ -2238,8 +2425,6 @@ export class WorldScene {
   }
 
   dispose() {
-    if (this.city) { this.city.dispose(); this.city = null; GROUND = () => 0; }
-    if (this.scenery) { this.scenery.dispose(); this.scenery = null; }
     S = 560; setLayout('siruseri');
     this.disposed = true;
     cancelAnimationFrame(this.raf);

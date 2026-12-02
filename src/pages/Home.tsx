@@ -36,8 +36,11 @@ export default function Home() {
         </div>
         <nav className="lobby-links" aria-label="Organiser tools">
           <Link to="/tour" className="lobby-chip" onClick={() => unlockAudio()}>▶ 5-minute demo</Link>
+          {/* players arriving from their event link do not need the organiser's buttons */}
+          {!new URLSearchParams(location.search).has('e') && <>
           <Link to="/demo" className="lobby-chip ghost" onClick={() => unlockAudio()}>Demo room</Link>
           <Link to="/host" className="lobby-chip ghost">Host console</Link>
+          </>}
         </nav>
       </header>
 

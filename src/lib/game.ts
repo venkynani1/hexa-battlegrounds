@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { rpc, store } from './api';
+import { cw, opsOf } from './campus';
 
 export type Role = 'captain' | 'scout' | 'decoder' | 'intel';
 
@@ -48,7 +49,22 @@ export const FINALE_STAGES: Record<string, { name: string; text: string }> = {
   F: { name: 'Champion', text: 'The last squad standing in Training Room 14.' },
 };
 
-export type Building = { id: string; name: string; x0: number; y0: number; x1: number; y1: number; floors: number; stairs: [number, number]; door: [number, number]; style: string };
+// The texts above are written for Siruseri. When the event's map is Coimbatore they are rewritten in place
+// (Hexavarsity → Tower D, Training Room 14 → Tower D · Floor 5 …), so every screen that reads them shows Coimbatore words.
+const BASE_TEXTS = JSON.stringify({ z: ZONE_TEXT, p: MATCH_PHASES, f: FINALE_STAGES });
+let wordsFor = 'siruseri';
+export function applyCampusWords(campus?: string | null) {
+  const c = campus === 'coimbatore' ? 'coimbatore' : 'siruseri';
+  if (typeof document !== 'undefined') document.title = opsOf(c).op;   // the browser tab names the event's operation
+  if (c === wordsFor) return;
+  wordsFor = c;
+  const b = JSON.parse(BASE_TEXTS) as { z: string[]; p: typeof MATCH_PHASES; f: typeof FINALE_STAGES };
+  b.z.forEach((t, i) => { ZONE_TEXT[i] = cw(t, c); });
+  b.p.forEach((t, i) => { MATCH_PHASES[i] = { name: cw(t.name, c), theme: cw(t.theme, c), rules: cw(t.rules, c) }; });
+  for (const [k, v] of Object.entries(b.f)) FINALE_STAGES[k] = { name: cw(v.name, c), text: cw(v.text, c) };
+}
+
+export type Building = { id: string; name: string; x0: number; y0: number; x1: number; y1: number; floors: number; stairs: [number, number]; door: [number, number]; style: string; /** a second door on the north side (the finale building) */ door_n?: boolean };
 export type MapData = {
   locations: { id: string; name: string; building: string | null; floor: string | null; level?: number; x: number; y: number; kind: string;
     collapse: number; risk: number; reward: string; tags: string[]; drop: boolean; enabled: boolean }[];
@@ -61,12 +77,14 @@ const mapCache = new Map<string, MapData>();
 /** The map of the event's campus (Siruseri or Coimbatore). Until the campus is known, Siruseri is assumed. */
 export function useMapData(refreshKey = 0, campus?: string | null) {
   const key = campus || 'default';
+  if (campus) applyCampusWords(campus);
   const [map, setMap] = useState<MapData | null>(mapCache.get(key) || (campus ? null : mapCache.get('siruseri') || null));
   useEffect(() => {
     let alive = true;
     const hit = mapCache.get(key);
     if (hit && !refreshKey) setMap(hit);
-    rpc<MapData>('map_data', campus ? { p_campus: campus } : {}).then((m) => {
+    if (!campus) return () => { alive = false; }; // wait until the operation is known: no wasted download of the other map
+    rpc<MapData>('map_data', { p_campus: campus }).then((m) => {
       mapCache.set(key, m); if ((m as any).campus) mapCache.set((m as any).campus, m);
       if (alive) setMap(m);
     }).catch(() => {});
@@ -98,6 +116,10 @@ export const SQUAD_HEX = ['#ff4d4d', '#ffb02e', '#ffe14d', '#7ddf4a', '#2fd67b',
 export const squadHex = (n: number) => SQUAD_HEX[(Math.max(1, n) - 1) % SQUAD_HEX.length];
 
 export function feedText(type: string, p: any, map: MapData | null): { text: string; tone: string } | null {
+  const r = feedLine(type, p, map);
+  return r && (map as any)?.campus === 'coimbatore' ? { ...r, text: cw(r.text, 'coimbatore') } : r;
+}
+function feedLine(type: string, p: any, map: MapData | null): { text: string; tone: string } | null {
   const L = (id: string) => locName(map, id);
   switch (type) {
     case 'team.ready': return { text: `Squad ${p.team} is ready (4/4)`, tone: 'good' };

@@ -18,6 +18,7 @@ const Preview = lazy(() => import('./pages/Preview'));
 const Memories = lazy(() => import('./pages/Memories'));
 const Tour = lazy(() => import('./pages/Tour'));
 const WorldLab = import.meta.env.DEV ? lazy(() => import('./dev/WorldLab')) : null;
+const MemoriesLab = import.meta.env.DEV ? lazy(() => import('./dev/MemoriesLab')) : null;
 
 applyPrefs();
 
@@ -34,6 +35,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <Route path="/demo" element={<Demo />} />
           {Lab && <Route path="/lab" element={<Lab />} />}
           {WorldLab && <Route path="/lab/world" element={<WorldLab />} />}
+          {MemoriesLab && <Route path="/lab/memories" element={<MemoriesLab />} />}
           <Route path="/screen/:token" element={<Screen />} />
           <Route path="/memories" element={<Memories />} />
           <Route path="/tour" element={<Tour />} />

@@ -4,19 +4,21 @@ import { opsOf } from '../lib/campus';
 import { useParams } from 'react-router-dom';
 import { friendly, rpc } from '../lib/api';
 import { useLive } from '../lib/live';
+import { nudgeArena } from '../lib/nudge';
 import { msUntil, progress, secondsLeft, serverTime, useNow, fmtClock } from '../lib/time';
 import { zoneNow } from '../lib/zone';
-import { useShots } from '../lib/motion';
+import { onRoute, useShots } from '../lib/motion';
 import type { WorldScene } from '../three/world';
-import { feedText, FINALE_STAGES, KIND_LABEL, MapData, useMapData, ZONE_TEXT } from '../lib/game';
+import { feedText, FINALE_STAGES, KIND_LABEL, MapData, squadHex, useMapData, ZONE_TEXT } from '../lib/game';
 import { sfx, unlockAudio, audioReady } from '../lib/sound';
 import CampusMap from '../components/CampusMap';
 import { lazy, Suspense, useState as useStateR } from 'react';
 const World3D = lazy(() => import('../three/World3D'));
-import { FlightScreen, GateScreen } from '../components/Flight';
+import { FlightScreen, GateScreen, preloadBoarding } from '../components/Flight';
 import { PhaseBanner } from '../components/Phase';
 import { Countdown, FeedList, HostOverlays, Loading, QR, ThreatMeter } from '../components/ui';
 import { SquadPicture } from '../components/Photoshoot';
+import { Celebrate } from '../components/Celebrate';
 
 export default function Screen() {
   const { token } = useParams();
@@ -24,15 +26,26 @@ export default function Screen() {
   const map = useMapData(0, campus);
   const fetcher = useCallback(() => rpc('spectator_state', { p_token: token }), [token]);
   const [topics, setTopics] = useState<string[]>([]);
+  // before take-off the projector looks every second (one screen per map): Start must show at once
+  const [pre, setPre] = useState(true);
   const live = useLive<any>(fetcher, {
-    topics, pollMs: 3000, pollFastMs: 2000,
-    deadlines: (s) => [s?.arena?.shuttle_arrive_at, s?.arena?.roles_deadline, s?.arena?.zone_next_at, s?.sync?.deadline],
+    topics, pollMs: pre ? 1000 : 3000, pollFastMs: pre ? 1000 : 2000,
+    deadlines: (s) => [s?.arena?.phase === 'boarding' ? s?.arena?.overlay?.boarding?.t1 || s?.arena?.overlay?.auto?.at : null,
+      s?.arena?.shuttle_arrive_at, s?.arena?.roles_deadline, s?.arena?.zone_next_at, s?.sync?.deadline],
   });
   useEffect(() => { const c = (live.data as any)?.campus; if (c && c !== campus) setCampus(c); }, [(live.data as any)?.campus]);
   const s = live.data;
+  useEffect(() => { const ph = s?.arena?.phase; if (ph) setPre(ph === 'lobby' || ph === 'boarding'); }, [s?.arena?.phase]);
   const [armed, setArmed] = useState(audioReady());
   useEffect(() => { if (s?.arena?.id && topics[0] !== `arena-${s.arena.id}`) setTopics([`arena-${s.arena.id}`]); }, [s?.arena?.id]);
   useScreenSounds(s);
+  // the projector sees every phase change within a poll: pass it on so the phones turn the page with it
+  const lastPhase = useRef<string | null>(null);
+  useEffect(() => {
+    const ph = s?.arena?.phase; if (!ph) return;
+    if (lastPhase.current && lastPhase.current !== ph) nudgeArena(s.arena.id);
+    lastPhase.current = ph;
+  }, [s?.arena?.phase]);
   const [alert, setAlert] = useState<{ text: string; tone: string } | null>(null);
   useFeedAlerts(s, map, setAlert);
 
@@ -43,15 +56,15 @@ export default function Screen() {
   return (
     <div style={{ position: 'fixed', inset: 0 }} onClick={() => { unlockAudio(); setArmed(true); }}>
       <HostOverlays overlay={s.arena.overlay} paused={s.arena.paused} />
-      {!armed && (
-        <button className="btn ghost sm" style={{ position: 'fixed', right: 12, bottom: 12, zIndex: 99 }}
+      {!armed && !['results', 'ended'].includes(s.arena.phase) && (
+        <button className="btn ghost sm" style={{ position: 'fixed', left: 12, bottom: 12, zIndex: 99 }}
           onClick={() => { unlockAudio(); setArmed(true); document.documentElement.requestFullscreen?.().catch(() => {}); sfx.gate(); }}>
           🔊 Enable sound & fullscreen
         </button>
       )}
       {alert && <div className={`broadcast ${alert.tone === 'good' ? 'info' : ''}`} style={{ fontSize: 26, padding: 18 }}>{alert.text}</div>}
       <StoryFlash lock={s.arena?.overlay?.lock || []} />
-      {phase === 'lobby' && <LobbyScreen s={s} />}
+      {phase === 'lobby' && (preloadBoarding(), <LobbyScreen s={s} />)}
       {phase === 'boarding' && <GateScreen s={s} />}
       {(phase === 'shuttle' || (phase === 'roles' && s.arena.overlay?.flight)) && <FlightScreen s={s} />}
       {phase === 'roles' && !s.arena.overlay?.flight && <RolesScreen s={s} />}
@@ -183,10 +196,14 @@ function ProjectorWorld({ s, map, zoneWarn }: { s: any; map: MapData; zoneWarn: 
   const [caption, setCaption] = useStateR('');
   useEffect(() => { const t = setInterval(() => setCaption(scene.current?.shotLabel || ''), 400); return () => clearInterval(t); }, []);
   const state = {
-    squads: squads.filter((q: any) => q.pos).map((q: any) => ({ key: String(q.number), number: q.number, x: q.pos[0], y: q.pos[1], ally: false, inBattle: q.in_battle, down: q.state === 'recovery', label: `SQ ${q.number}`,
-      vx: q.vel?.[0] || 0, vy: q.vel?.[1] || 0, at: new Date(s.server_now).getTime(), level: q.level || 0, bldg: q.bldg,
+    squads: squads.filter((q: any) => q.pos).map((q: any) => {
+      // a squad on a route is drawn on that route, exactly as the phones draw it (round the buildings, in at the door)
+      const rt = Array.isArray(q.travel_path) ? onRoute({ path: q.travel_path, t0: q.travel_started_at, t1: q.travel_arrive_at }, serverTime()) : null;
+      return { key: String(q.number), number: q.number, x: rt ? rt.x : q.pos[0], y: rt ? rt.y : q.pos[1], ally: false, inBattle: q.in_battle, down: q.state === 'recovery', label: `SQ ${q.number}`,
+      vx: rt ? rt.vx : q.vel?.[0] || 0, vy: rt ? rt.vy : q.vel?.[1] || 0, at: rt ? serverTime() : new Date(s.server_now).getTime(), level: q.level || 0, bldg: q.bldg,
       foot: (q.vehicle && q.vehicle !== 'in') || q.parachute, buggy: q.buggy || null, chute: !!q.parachute, hidden: !!q.in_plane,
-      landAt: q.parachute && q.land_at ? new Date(q.land_at).getTime() : undefined, jumpAt: q.jump_at ? new Date(q.jump_at).getTime() : undefined })),
+      landAt: q.parachute && q.land_at ? new Date(q.land_at).getTime() : undefined, jumpAt: q.jump_at ? new Date(q.jump_at).getTime() : undefined };
+    }),
     plane: s.arena.phase === 'play' ? s.arena.overlay?.plane || null : null,
     pickups: s.pickups || [], lock: s.arena.overlay?.lock || [],
     zone, red, airdrops: (s.airdrops || []).map((a: any, i: number) => ({ key: `${a.location}-${i}`, location: a.location, tier: a.tier })),
@@ -217,7 +234,7 @@ function PlayScreen({ s, map }: { s: any; map: MapData }) {
       <ProjectorWorld s={s} map={map} zoneWarn={zoneWarn} />
       <div className="cine-top">
         <div className="cine-brand"><b>{opsOf(s.campus).op}</b><span>{s.arena.name} · {board.length} squads in the fight</span></div>
-        <span className={`chip ${zoneWarn ? 'bad' : 'warn'}`} style={{ fontSize: 20, padding: '8px 16px' }}>☢ Zone {s.arena.zone_stage}{zoneWarn && <> · collapse in <Countdown to={s.arena.zone_next_at} /></>}</span>
+        <span className={`chip ${zoneWarn ? 'bad' : 'warn'}`} style={{ fontSize: 20, padding: '8px 16px' }}>☢ Ring {s.arena.zone_stage}{zoneWarn && <> · collapse in <Countdown to={s.arena.zone_next_at} /></>}</span>
       </div>
       <div className="cine-side"><PhaseBanner overlay={s.arena.overlay} /></div>
       {latest && <div className="cine-ticker" key={s.feed[0].id}>{typeof latest === 'string' ? latest : latest.text}</div>}
@@ -227,7 +244,7 @@ function PlayScreen({ s, map }: { s: any; map: MapData }) {
   return (
     <div className="screen">
       <Head s={s} right={<div className="row" style={{ gap: 10 }}>
-        <span className={`chip ${zoneWarn ? 'bad' : 'warn'}`} style={{ fontSize: 18, padding: '8px 14px' }}>☢ Zone {s.arena.zone_stage}{zoneWarn && <> · collapse in <Countdown to={s.arena.zone_next_at} /></>}</span>
+        <span className={`chip ${zoneWarn ? 'bad' : 'warn'}`} style={{ fontSize: 18, padding: '8px 14px' }}>☢ Ring {s.arena.zone_stage}{zoneWarn && <> · collapse in <Countdown to={s.arena.zone_next_at} /></>}</span>
       </div>} />
       <div className="screen-main">
         <ProjectorWorld s={s} map={map} zoneWarn={zoneWarn} />
@@ -249,7 +266,7 @@ function PlayScreen({ s, map }: { s: any; map: MapData }) {
               </span>
             ))}
           </div>
-          <div className="muted" style={{ fontSize: 13, marginTop: 10 }}>Scores stay secret until the end — only the winner is revealed.</div>
+          <div className="muted" style={{ fontSize: 13, marginTop: 10 }}>Scores stay secret until the end — then the champion and the runner-up are revealed.</div>
         </div>
         <div className="panel" style={{ flex: '1 1 40%', minHeight: 0, overflow: 'hidden' }}>
           <div className="panel-title">Live feed</div>
@@ -263,6 +280,7 @@ function PlayScreen({ s, map }: { s: any; map: MapData }) {
 function FinaleScreen({ s, map }: { s: any; map: MapData }) {
   useNow(250);
   const stage = s.arena.finale_stage || 'A';
+  // Coimbatore: the squads ride the lift to Floor 5 of Tower D and the finale plays in the Hexaware Arena backdrop
   const cbe = s.campus === 'coimbatore';
   const [lift, setLift] = useState(cbe);
   if (stage === 'D' && s.recap) return <FinalLockdown s={s} />;
@@ -299,7 +317,7 @@ function FinaleScreen({ s, map }: { s: any; map: MapData }) {
     </div>
   );
   if (!cbe) return body;
-  const board = [...(s.leaderboard || s.squads || [])].sort((a: any, b: any) => (b.points ?? 0) - (a.points ?? 0));
+  const board = [...(s.squads || [])].filter((q: any) => q.ready !== false).sort((a: any, b: any) => a.number - b.number);
   return <><ArenaFive squads={board.map((q: any) => ({ number: q.number, name: q.name, points: q.points }))}>{lift ? null : body}</ArenaFive>{lift && <TowerDTransition onDone={() => setLift(false)} />}</>;
 }
 
@@ -315,7 +333,7 @@ function FinalLockdown({ s }: { s: any }) {
     <div className="screen-full" style={{ background: 'radial-gradient(circle, rgba(70,0,12,0.65), #000)' }}>
       <div className="up glitch" style={{ fontSize: 26, color: 'var(--red)' }}>🚨 Campus lockdown 🚨</div>
       {step >= 1 && <div className="mega" style={{ color: 'var(--red)' }}>Every door on campus just shut</div>}
-      {step >= 2 && <div style={{ fontSize: 'clamp(18px,2.2vw,32px)', maxWidth: '70vw' }}>Only Hexavarsity is still open. Training Room 14, on its top floor, is the last room standing.</div>}
+      {step >= 2 && <div style={{ fontSize: 'clamp(18px,2.2vw,32px)', maxWidth: '70vw' }}>Only {opsOf(s.campus).finalBuilding} is still open. {s.campus === 'coimbatore' ? 'The Hexaware Arena on Floor 5' : 'Training Room 14, on its top floor,'} is the last room standing.</div>}
       {step >= 3 && (
         <div className="row wrap" style={{ gap: 14, justifyContent: 'center', fontSize: 22 }}>
           <span className="chip bad" style={{ fontSize: 20, padding: '10px 16px' }}>{r.sealed} areas sealed</span>
@@ -329,55 +347,83 @@ function FinalLockdown({ s }: { s: any }) {
   );
 }
 
+// The finale of the match: the champion and the runner-up, on screen the moment the results lock.
+// Nothing here waits for the host. With several maps, the event's grand champion follows once every map
+// has finished (this map's own podium stays on screen first, then moves to a line under the grand result).
+const GRAND_AFTER_MS = 14000;
 function ResultsScreen({ s }: { s: any }) {
-  const grand = s.event.grand_revealed && s.grand;
-  const list = grand ? s.grand : s.results;
-  const [step, setStep] = useState(0);
-  const key = grand ? 'grand' : s.results ? 'arena' : 'none';
+  const podium: any[] | null = s.podium || s.results || null;
+  const grandList: any[] | null = s.event.grand_revealed && s.grand?.length ? s.grand : null;
+  const [step, setStep] = useState(0);        // 0 title · 1 runner-up · 2 champion · 3 names, wall
+  const [grandOn, setGrandOn] = useState(false);
+  const shown = useRef(0);
+  const has = !!podium?.length;
+  const sig = (podium || []).map((r) => `${r.number}:${r.points}`).join('|');
   useEffect(() => {
-    if (!list) return;
+    if (!has) return;
+    if (!shown.current) shown.current = Date.now();
     setStep(0);
-    const seq = [[1, 1000], [2, 2000], [3, 3000], [4, 5500], [5, 8500], [6, 11500]];
-    const ids = seq.map(([n, t]) => setTimeout(() => {
+    const ids = [[1, 500], [2, 1700], [3, 3200]].map(([n, t]) => setTimeout(() => {
       setStep(n);
-      if (n <= 3) sfx.tick();
-      if (n === 4 || n === 5) sfx.success();
-      if (n === 6) sfx.reveal();
+      if (n === 1) sfx.success();
+      if (n === 2) sfx.reveal();
     }, t));
     return () => ids.forEach(clearTimeout);
-  }, [key]);
+  }, [sig, grandOn]);
+  useEffect(() => {
+    if (!grandList) { setGrandOn(false); return; }
+    const wait = Math.max(0, GRAND_AFTER_MS - (Date.now() - (shown.current || Date.now())));
+    const t = setTimeout(() => setGrandOn(true), wait);
+    return () => clearTimeout(t);
+  }, [!!grandList]);
 
-  if (!list) {
+  if (!has) {
+    // the instant between the last round closing and the standings arriving
     return (
       <div className="screen-full">
         <div className="up muted" style={{ fontSize: 26 }}>{s.arena.name}</div>
-        <div className="mega">Results sealed</div>
-        <div className="tagline" style={{ fontSize: 20 }}>The champion will be revealed by the host</div>
+        <div className="mega">Final results</div>
+        <div className="tagline" style={{ fontSize: 20 }}>Counting the points…</div>
       </div>
     );
   }
-  const first = list[0];
-  const tie = first?.tie;
+  const grand = grandOn && !!grandList;
+  const list = grand ? grandList! : podium!;
+  const first = list[0]; const second = list[1];
+  const O = opsOf(s.campus);
+  // photos and names are this map's; a grand podium squad from another map shows its emblem
+  const here = (r: any) => !grand || r.arena === s.arena.number;
+  const card = (r: any, place: 1 | 2) => (
+    <div className={`pod-card ${place === 1 ? 'gold' : 'silver'}`} style={{ ['--sq' as any]: squadHex(r.number) }} data-testid={place === 1 ? 'podium-champion' : 'podium-runner-up'}>
+      <SquadPicture team={{ id: here(r) ? photoOf(s, r.number)?.id : undefined, number: r.number, name: r.name }} v={here(r) ? photoOf(s, r.number)?.v || 0 : 0} className="pod-photo" />
+      <div className="pod-info">
+        <div className="pod-place"><i aria-hidden>{place === 1 ? '🏆' : '🥈'}</i><span>{place === 1 ? (grand ? 'Grand champion' : 'Champion') : 'Runner-up'}</span></div>
+        <b className="pod-squad">Squad {r.number}</b>
+        <span className="pod-name">{r.name}{grand ? ` · Map ${r.arena}` : ''}</span>
+        <span className="pod-points"><b>{Number(r.points ?? 0).toLocaleString('en-IN')}</b> points</span>
+        {here(r) && (s.members?.[String(r.number)] || []).length > 0 && (
+          <div className={`pod-members ${step >= 3 ? 'in' : ''}`}>{s.members[String(r.number)].map((m: string, i: number) => <span key={i}>{m}</span>)}</div>
+        )}
+      </div>
+    </div>
+  );
   return (
-    <div className="screen-full">
-      {step >= 4 && first && <div className="celebrate" aria-hidden><div className="celebrate-rays" /></div>}
-      {step >= 6 && <Confetti />}
-      <div className="up" style={{ fontSize: 26, color: 'var(--orange)' }}>{grand ? 'Grand champion · all maps' : `${s.arena.name} champion`}</div>
-      {step >= 1 && step <= 3 && <div className="huge-timer">{4 - step}</div>}
-      {step >= 4 && first && (
-        <div className="win-reveal">
-          {step >= 5 && <SquadPicture team={{ id: photoOf(s, first.number)?.id, number: first.number, name: first.name }} v={photoOf(s, first.number)?.v || 0} className="win-photo" />}
-          <div className="win-trophy big" aria-hidden>🏆</div>
-          {step >= 5 && <b className="mega gold" style={{ fontSize: 'clamp(44px,7vw,120px)' }}>Squad {first.number}</b>}
-          {step >= 6 && <span style={{ fontSize: 'clamp(20px,2.4vw,36px)' }}>{first.name}{grand ? ` · Map ${first.arena}` : ''}</span>}
-        </div>
+    <div className="screen-full results-screen" key={grand ? 'grand' : 'map'}>
+      {step >= 2 && <Celebrate color={squadHex(first.number)} big />}
+      {step >= 3 && <Confetti />}
+      <div className="rs-kicker">{grand ? 'Grand final · all maps' : `${s.arena.name} · final result`}</div>
+      <div className="rs-title">{grand ? `Champions of ${O.short}` : step >= 2 ? O.champions : 'The results are in'}</div>
+      <div className={`podium2 ${second ? '' : 'solo'}`}>
+        {second && <div className={`pod-slot second ${step >= 1 ? 'in' : ''}`}>{card(second, 2)}</div>}
+        <div className={`pod-slot first ${step >= 2 ? 'in' : ''}`}>{card(first, 1)}</div>
+      </div>
+      {(first.tie || second?.tie) && second && step >= 3 && <div className="chip warn rs-tie">Level on every tie-breaker — placed by squad number</div>}
+      {step >= 3 && <div className="rs-rule">Ranked by total points · then finale points · then challenges solved · then fights won</div>}
+      {grand && step >= 3 && podium && (
+        <div className="rs-map">{s.arena.name}: 🏆 Squad {podium[0].number} · {podium[0].name}{podium[1] ? <> &nbsp;·&nbsp; 🥈 Squad {podium[1].number} · {podium[1].name}</> : null}</div>
       )}
-      {step >= 6 && (tie
-        ? <div className="mega" style={{ color: 'var(--orange)', fontSize: 'clamp(30px,5vw,80px)' }}>Tie at the top — tiebreaker challenge!</div>
-        : <div className="mega gold glitch" style={{ fontSize: 'clamp(36px,6.5vw,120px)' }}>{opsOf(s.campus).champions}</div>)}
-      {step >= 6 && (s.members?.[String(first?.number)] || []).length > 0 && <div className="win-members">{s.members[String(first.number)].map((m: string) => <span key={m}>{m}</span>)}</div>}
-      {step >= 6 && <div className="tagline" style={{ fontSize: 'clamp(18px,2vw,30px)', marginTop: 12 }}>Welcome to Hexaware!!! You can expect many more like this!!</div>}
-      {step >= 6 && !grand && <SquadWall s={s} />}
+      {step >= 3 && <div className="rs-welcome">Welcome to Hexaware!!! You can expect many more like this!!</div>}
+      {step >= 3 && !grand && <SquadWall s={s} />}
     </div>
   );
 }

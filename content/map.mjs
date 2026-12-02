@@ -81,7 +81,7 @@ const OUTDOOR = [
   ['gate_2', 'Gate 2 Checkpoint', 0.955, 0.56, 'gate', 2, 'Access codes', ['gate', 'access'], true, ['scanner', 'smg']],
   ['gate_3', 'Gate 3 (Sealed Mystery Zone)', 0.47, 0.035, 'gate', 3, 'Rare intel', ['gate', 'access', 'transmission'], true, ['sniper', 'jammer']],
   ['gate_4', 'Gate 4 (Dark Signal Zone)', 0.035, 0.32, 'gate', 3, 'Rare intel', ['gate', 'access', 'transmission'], true, ['beacon', 'sniper']],
-  ['fountain', 'Central Fountain', 0.47, 0.44, 'amenity', 3, 'Airdrops', ['airdrop', 'public'], true, ['beacon', 'sniper']],
+  ['fountain', 'Central Fountain', 0.47, 0.472, 'amenity', 3, 'Airdrops', ['airdrop', 'public'], true, ['beacon', 'sniper']],
   ['central_steps', 'Central Steps', 0.47, 0.53, 'hub', 1, 'Approach route', ['public', 'social'], true, ['medkit']],
   ['amphitheatre', 'Open-Air Amphitheatre', 0.565, 0.365, 'hub', 2, 'Crowd intel', ['public', 'social'], true, ['jammer']],
   ['cricket', 'Cricket Ground', 0.19, 0.19, 'sports', 2, 'Sports loot', ['sports'], true, ['sniper', 'pistol']],
@@ -94,7 +94,7 @@ const OUTDOOR = [
   ['park_se', 'South-East Parking Yard', 0.73, 0.89, 'parking', 1, 'Supplies', ['parking', 'access'], true, ['extract', 'medkit']],
   ['park_dc', 'Data Center Parking', 0.7325, 0.40, 'parking', 1, 'Supplies', ['parking'], false, ['extract']],
   ['bus_bay', 'Shuttle Bus Bay', 0.40, 0.97, 'hub', 1, 'Supplies', ['parking', 'access', 'public'], false, ['medkit']],
-  ['lotus_pond', 'Lotus Pond', 0.06, 0.9, 'amenity', 2, 'Healing', ['healing', 'public'], true, ['medkit']],
+  ['lotus_pond', 'Lotus Pond', 0.106, 0.9, 'amenity', 2, 'Healing', ['healing', 'public'], true, ['medkit']],
 ];
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);

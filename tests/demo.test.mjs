@@ -22,6 +22,7 @@ before(async () => {
   db = new PGlite();
   await db.exec('create role anon nologin; create role authenticated nologin;');
   for (const f of readdirSync(MIG).filter((f) => f.endsWith('.sql')).sort()) await db.exec(readFileSync(new URL(f, MIG), 'utf8'));
+  await db.query('select setseed(0.42)'); // the dummies' dice are seeded: the same match every run
 });
 
 test('fixed cards: the same host password gives the same PINs and card set in every event', async () => {
@@ -78,6 +79,10 @@ async function run(ticks, secs = 3) {
     await db.query(`update bots set think_until = think_until - make_interval(secs => $2), wait_until = wait_until - make_interval(secs => $2) where arena_id = $1`, [arena, secs * 4]);
     await db.query(`update teams set travel_arrive_at = now() where arena_id = $1 and state = 'traveling'`, [arena]);
     await db.query(`update teams set land_at = land_at - make_interval(secs => $2) where arena_id = $1 and land_at is not null`, [arena, secs * 2]);
+    // the plane and the dummies' goal clocks move with everything else (else the plane never reaches its forced jump
+    // and a stuck goal is never given up: both made this test fail by chance)
+    await db.query(`update arenas set plane_t0 = plane_t0 - make_interval(secs => $2), plane_t1 = plane_t1 - make_interval(secs => $2) where id = $1 and plane_t0 is not null`, [arena, secs]);
+    await db.query(`update bots set goal_at = goal_at - make_interval(secs => $2) where arena_id = $1 and goal_at is not null`, [arena, secs]);
     await db.query(`update arenas set last_tick_at = null where id = $1`, [arena]);
     await db.query('select _tick($1, true)', [arena]);
   }

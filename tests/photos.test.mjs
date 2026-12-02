@@ -78,10 +78,10 @@ test('the tour fast-forwards a demo to the results; the projector shows photos a
   await fails(call('demo_advance', (await call('host_create_event', 'REAL1', 'Real', 'realpass1234', 1)).token, 'play', 5), 'NOT_DEMO');
 });
 
-test('a Coimbatore demo runs with Coimbatore settings and reveals by itself', async () => {
+test('a Coimbatore demo runs with Siruseri settings (1010: same map, no overrides) and reveals by itself', async () => {
   const d = await call('demo_create', 1, 3, 'quick', 'coimbatore');
   const st = (await db.query(`select settings from events where id = $1`, [d.event_id])).rows[0].settings;
-  assert.equal(Number(st.campus), 1); assert.equal(Number(st.move_speed), 12); assert.equal(Number(st.auto_reveal), 1);
+  assert.equal(Number(st.campus), 1); assert.equal(st.move_speed, undefined, 'no Coimbatore speed override'); assert.equal(Number(st.auto_reveal), 1);
 });
 
 test('a real event: create with 45 min, squads join, Start — the copilot runs it and the results reveal by themselves', async () => {

@@ -16,11 +16,14 @@ export function toast(text: string, tone: 'info' | 'good' | 'bad' | 'warn' = 'in
   const t = { id: ++toastId, text, tone };
   listeners.forEach((l) => l(t));
 }
+/** clear every toast on screen (e.g. old lockdown alerts when the results arrive) */
+export function clearToasts() { listeners.forEach((l) => l({ id: -1, text: '', tone: 'info' })); }
 export function Toasts() {
   const [items, setItems] = useState<Toast[]>([]);
   useEffect(() => {
     const l = (t: Toast) => {
-      setItems((x) => [...x.slice(-3), t]);
+      if (t.id === -1) { setItems([]); return; }
+      setItems((x) => [...x.slice(-1), t]); // at most two on screen: they never bury the HUD
       setTimeout(() => setItems((x) => x.filter((i) => i.id !== t.id)), 3800);
     };
     listeners.add(l);
@@ -200,7 +203,7 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <Sheet open={open} onClose={onClose} title="Settings">
       <div className="col" style={{ gap: 14 }}>
-        <label className="check"><input type="checkbox" checked={!muted} onChange={(e) => { unlockAudio(); setMuted(!e.target.checked); setM(!e.target.checked); sfx.tap(); }} /> Sound effects</label>
+        <label className="check"><input type="checkbox" checked={!muted} onChange={(e) => { unlockAudio(); setMuted(!e.target.checked); setM(!e.target.checked); sfx.tap(); }} /> Sound</label>
         <label className="check"><input type="checkbox" checked={amb} onChange={(e) => { unlockAudio(); setAmbience(e.target.checked); setAmb(e.target.checked); }} /> Campus ambience <small className="muted">(wind, birds, engines, water)</small></label>
         <div className="field"><label htmlFor="vol">Volume</label>
           <input id="vol" type="range" min={0} max={1} step={0.1} value={vol} onChange={(e) => { setVolume(Number(e.target.value)); setV(Number(e.target.value)); sfx.tap(); }} />

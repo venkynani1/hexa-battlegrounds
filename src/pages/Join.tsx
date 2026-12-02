@@ -1,19 +1,22 @@
-// Check-in at Chennai International Airport: map number + squad PIN (no squad number to remember).
+// Check-in at the airport of the event's operation (Chennai for Siruseri, Coimbatore for Coimbatore):
+// map number + squad PIN (no squad number to remember).
 // After check-in the phone shows the boarding pass (Play → lobby).
 import { FormEvent, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { friendly, rpc, store } from '../lib/api';
 import { unlockAudio, sfx } from '../lib/sound';
 import { useNow } from '../lib/time';
+import { opsOf } from '../lib/campus';
 
-function Departures({ code }: { code: string }) {
+function Departures({ code, campus }: { code: string; campus: string | null }) {
+  const dest = campus === 'coimbatore' ? 'COIMBATORE · TOWER D' : 'SIRUSERI · HEXAWARE';
   useNow(1000);
   const t = new Date();
   const hh = String(t.getHours()).padStart(2, '0'); const mm = String(t.getMinutes()).padStart(2, '0');
   const rows: [string, string, string, string][] = [
-    [`HX 26${'1'}`, 'SIRUSERI · HEXAWARE', 'GATE 1', 'CHECK-IN'],
-    [`HX 26${'2'}`, 'SIRUSERI · HEXAWARE', 'GATE 2', 'CHECK-IN'],
-    [`HX 26${'3'}`, 'SIRUSERI · HEXAWARE', 'GATE 3', 'CHECK-IN'],
+    [`HX 26${'1'}`, dest, 'GATE 1', 'CHECK-IN'],
+    [`HX 26${'2'}`, dest, 'GATE 2', 'CHECK-IN'],
+    [`HX 26${'3'}`, dest, 'GATE 3', 'CHECK-IN'],
   ];
   return (
     <div className="fids" aria-label="Departures board">
@@ -40,6 +43,14 @@ export default function Join() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const existing = store.get('hb_token');
+  // which operation the event is (so a Coimbatore check-in never shows Chennai or Siruseri)
+  const [campus, setCampus] = useState<string | null>(null);
+  useEffect(() => {
+    const c = code.trim(); if (c.length < 3) return;
+    const t = setTimeout(() => { rpc<any>('online_event_info', { p_event_code: c }).then((r) => setCampus(r?.campus || null)).catch(() => {}); }, 300);
+    return () => clearTimeout(t);
+  }, [code]);
+  const O = opsOf(campus);
 
   useEffect(() => { if (params.get('e')) setCode(params.get('e')!.toUpperCase()); }, [params]);
   // fixed squad card: the QR code carries the card set and squad number; the server says which event is on
@@ -82,11 +93,11 @@ export default function Join() {
       <div className="airport-in">
         <header className="airport-top">
           <span className="ap-logo" aria-hidden>✈</span>
-          <div><b>Chennai International Airport</b><small>MAA · Terminal 1 · Departures</small></div>
+          <div><b>{O.airport}</b><small>{O.airportCode} · Terminal 1 · Departures</small></div>
         </header>
-        <Departures code={code} />
+        <Departures code={code} campus={campus} />
         <form className="checkin" onSubmit={submit}>
-          <div className="ci-title"><span>Check-in counter</span><b>Hexaware Air · Operation Siruseri</b></div>
+          <div className="ci-title"><span>Check-in counter</span><b>Hexaware Air · {O.op}</b></div>
           {cardNote && <div className="chip" role="status" style={{ whiteSpace: 'normal', padding: 10 }}>🎫 {cardNote}</div>}
           <div className="field">
             <label htmlFor="name">Passenger name</label>
@@ -121,11 +132,11 @@ export default function Join() {
           {showRules && (
             <div className="clue" style={{ fontSize: 14 }}>
               {`• Squads of 4, one phone each. The game hands out the roles at take-off: Captain, Scout, Decoder, Intel Officer.
-• The plane flies over Hexaware Siruseri: the captain picks a landing spot and your squad parachutes down.
+• The plane flies over ${O.place}: the captain picks a landing spot and your squad parachutes down.
 • You land on foot: walk to the parking yard and collect the buggy with your squad number.
 • Each teammate sees a different clue. Only the Captain types answers — talk to your squad.
 • Rival squads in range can be shot: everyone in the squad can hold FIRE. Zero HP knocks you out into Recovery — never out of the game.
-• Stay inside the safe zone: the gas wall closes in until only Training Room 14 remains.`}
+• Stay inside the safe zone: the gas wall closes in until only ${O.final} remains.`}
             </div>
           )}
           {err && <div className="chip bad" role="alert" style={{ whiteSpace: 'normal', padding: 10 }}>{err}</div>}

@@ -113,10 +113,74 @@ export function useShots(arenaId: string | null | undefined, onShot: (s: Shot) =
   useEffect(() => {
     if (!supabase || !arenaId) return;
     const c = supabase.channel(`fx-${arenaId}`, { config: { broadcast: { self: false, ack: false } } });
-    c.on('broadcast', { event: 's' }, ({ payload }) => { if (payload && typeof (payload as any).a === 'number') cb.current(payload as Shot); });
+    c.on('broadcast', { event: 's' }, ({ payload }) => {
+      // anyone with the page could send on this channel: accept only well-formed shots (effects only — the server owns damage)
+      const p = payload as any;
+      const int = (v: any) => Number.isInteger(v) && v > 0 && v < 1000;
+      if (!p || !int(p.a) || !int(p.b) || p.a === p.b || typeof p.hit !== 'boolean') return;
+      cb.current({ a: p.a, b: p.b, hit: p.hit, crit: p.crit === true, ko: p.ko === true,
+        dmg: typeof p.dmg === 'number' && p.dmg >= 0 && p.dmg <= 100 ? Math.round(p.dmg) : undefined,
+        w: typeof p.w === 'string' && /^[a-z0-9_]{1,24}$/.test(p.w) ? p.w : undefined });
+    });
     c.subscribe();
     chan.current = c;
     return () => { supabase!.removeChannel(c); chan.current = null; };
   }, [arenaId]);
-  return (s: Shot) => { chan.current?.send({ type: 'broadcast', event: 's', payload: s }); cb.current(s); };
+  // others get the shot without the shooter's private `mine` mark (their screens draw the whole shot)
+  return (s: Shot) => { const { mine, ...pub } = s as Shot & { mine?: boolean }; void mine; chan.current?.send({ type: 'broadcast', event: 's', payload: pub }); cb.current(s); };
+}
+
+/**
+ * A run along a route (flat x0, y0, x1, y1, … from the server: around buildings, in through the door) at
+ * fraction p of the way: where the squad is and which way it is heading (unit vector × route length).
+ */
+export function alongPath(path: number[], p: number): { x: number; y: number; dx: number; dy: number; len: number } {
+  const n = Math.floor(path.length / 2);
+  let total = 0;
+  for (let i = 0; i < n - 1; i++) total += Math.hypot(path[2 * i + 2] - path[2 * i], path[2 * i + 3] - path[2 * i + 1]);
+  const want = total * Math.max(0, Math.min(1, p)); let acc = 0;
+  for (let i = 0; i < n - 1; i++) {
+    const ax = path[2 * i]; const ay = path[2 * i + 1]; const bx = path[2 * i + 2]; const by = path[2 * i + 3];
+    const seg = Math.hypot(bx - ax, by - ay);
+    if (acc + seg >= want || i === n - 2) {
+      const k = seg > 1e-9 ? Math.max(0, Math.min(1, (want - acc) / seg)) : 1;
+      return { x: ax + (bx - ax) * k, y: ay + (by - ay) * k, dx: seg > 1e-9 ? (bx - ax) / seg : 0, dy: seg > 1e-9 ? (by - ay) / seg : 0, len: total };
+    }
+    acc += seg;
+  }
+  return { x: path[0], y: path[1], dx: 0, dy: 0, len: total };
+}
+
+/** a rival that is on a server route right now: its place and velocity along the route (else null) */
+export function onRoute(q: any, now = serverTime()): { x: number; y: number; vx: number; vy: number } | null {
+  if (!q || !Array.isArray(q.path) || q.path.length < 4 || !q.t0 || !q.t1) return null;
+  const a = new Date(q.t0).getTime(); const b = new Date(q.t1).getTime();
+  if (!(b > a) || now > b + 400) return null;
+  const r = alongPath(q.path, (now - a) / (b - a));
+  const spd = r.len / ((b - a) / 1000);
+  return { x: r.x, y: r.y, vx: now < b ? r.dx * spd : 0, vy: now < b ? r.dy * spd : 0 };
+}
+
+/**
+ * The squad's shared map marker: whoever drops a pin (any role, also in the plane before the jump), the whole squad
+ * sees it. Presentation only, over the squad's own broadcast channel.
+ */
+export function useSquadMarker(teamId: string | null | undefined, onRemote: (m: { x: number; y: number; by: string } | null) => void) {
+  const chan = useRef<ReturnType<NonNullable<typeof supabase>['channel']> | null>(null);
+  const cb = useRef(onRemote); cb.current = onRemote;
+  useEffect(() => {
+    if (!supabase || !teamId) return;
+    const c = supabase.channel(`pin-${teamId}`, { config: { broadcast: { self: false, ack: false } } });
+    c.on('broadcast', { event: 'p' }, ({ payload }) => {
+      const p = payload as any;
+      if (p && p.clear === true) { cb.current(null); return; }
+      if (!p || typeof p.x !== 'number' || typeof p.y !== 'number' || p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return;
+      cb.current({ x: p.x, y: p.y, by: typeof p.by === 'string' ? p.by.slice(0, 24) : 'A teammate' });
+    });
+    c.subscribe(); chan.current = c;
+    return () => { supabase!.removeChannel(c); chan.current = null; };
+  }, [teamId]);
+  return (m: [number, number] | null, by: string) => {
+    chan.current?.send({ type: 'broadcast', event: 'p', payload: m ? { x: +m[0].toFixed(4), y: +m[1].toFixed(4), by } : { clear: true } });
+  };
 }
