@@ -17,7 +17,7 @@ export type { Mem } from '../lib/journey';
 
 /** the people and pages to tag in the LinkedIn post */
 export const LINKEDIN_TAGS = ['Vinod Chandran', 'Satyendu Mohanty', 'Krishna Balagurunathan', 'ShyamalaLakshmi I',
-  'Babu Duraiswamy', 'Chellameena A', 'Venkatesh Ragipati', 'Venkatesan Ramadass', 'Nishanth S', 'Hexaware Technologies', 'Mavericks 360'];
+  'Babu Duraiswamy', 'Chellameena A', 'Venkatesan Ramadass', 'Nishanth S', 'Hexaware Technologies', 'Mavericks 360', 'Venkatesh Ragipati'];
 
 type Pic = { name: string; label: string; url: string; tall?: boolean };
 const mime = (u: string) => (u.startsWith('data:image/png') ? 'image/png' : u.startsWith('data:image/svg') ? 'image/svg+xml' : 'image/jpeg');
