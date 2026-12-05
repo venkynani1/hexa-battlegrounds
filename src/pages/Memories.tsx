@@ -16,7 +16,7 @@ import { dataUrlBytes, zipBlob } from '../lib/zip';
 export type { Mem } from '../lib/journey';
 
 /** the people and pages to tag in the LinkedIn post */
-export const LINKEDIN_TAGS = ['Vinod Chandran', 'Satyendu Mohanty', 'Krishna Balagurunathan', 'ShyamalaLakshmi I', 'Ilanovagana',
+export const LINKEDIN_TAGS = ['Vinod Chandran', 'Satyendu Mohanty', 'Krishna Balagurunathan', 'ShyamalaLakshmi I',
   'Babu Duraiswamy', 'Chellameena A', 'Venkatesh Ragipati', 'Venkatesan Ramadass', 'Nishanth S', 'Hexaware Technologies', 'Mavericks 360'];
 
 type Pic = { name: string; label: string; url: string; tall?: boolean };
